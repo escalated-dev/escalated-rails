@@ -31,7 +31,7 @@ jobs:
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ env.TAG }}
 
@@ -74,7 +74,7 @@ jobs:
 
       - name: Configure trusted publishing
         if: vars.RUBYGEMS_TRUSTED_PUBLISHING == 'true'
-        uses: rubygems/configure-rubygems-credentials@v1.0.0
+        uses: rubygems/configure-rubygems-credentials@v2.2.0
 
       - name: Publish
         env:

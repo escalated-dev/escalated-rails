@@ -162,7 +162,12 @@ module Escalated
                   # Single sign-on, used while access[:sso] is on: { sp_entity_id:,
                   # allow_idp_initiated:, jwt_audience:, clock_skew:, create_users:,
                   # sync_roles:, redirect_to:, sign_in: } (ESCALATED_SSO_* env fallbacks).
-                  :sso
+                  :sso,
+                  # AI assist fallbacks (docs/ai-assist.md): a hash of the ai_* admin
+                  # settings without the prefix (enabled:, max_output_tokens:, ...)
+                  # plus the config-only timeout: and max_context_characters:. A value
+                  # an admin saves wins. ESCALATED_AI_ENABLED / ESCALATED_AI_TIMEOUT.
+                  :ai
 
     def initialize
       @mode = :self_hosted
@@ -310,6 +315,7 @@ module Escalated
       @access = {}
       @two_factor = {}
       @sso = {}
+      @ai = {}
     end
 
     def self_hosted?

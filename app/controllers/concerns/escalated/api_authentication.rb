@@ -29,6 +29,13 @@ module Escalated
       return render_api_auth_error('Invalid token.', :unauthorized) unless api_token
       return render_api_auth_error('Token has expired.', :unauthorized) if api_token.expired?
 
+      # A token made on the "Connect an AI assistant" page works only on the
+      # MCP endpoint, so the assistant holding it cannot go around the admin's
+      # MCP settings through the staff API.
+      if api_token.mcp? && !mcp_token_allowed?
+        return render_api_auth_error('This token only works with the MCP endpoint.', :forbidden)
+      end
+
       ability = required_api_ability
       return render_api_auth_error('Insufficient permissions.', :forbidden) unless api_ability?(api_token, ability)
 
@@ -51,6 +58,11 @@ module Escalated
     # The ability the current action needs. Staff endpoints default to agent.
     def required_api_ability
       'agent'
+    end
+
+    # Whether this controller accepts MCP tokens. Only the MCP endpoint does.
+    def mcp_token_allowed?
+      false
     end
 
     def api_ability?(api_token, ability)

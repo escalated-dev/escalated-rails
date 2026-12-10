@@ -90,6 +90,10 @@ Escalated::Engine.routes.draw do
       get 'notifications', to: 'notifications#index', as: :notifications
       post 'notifications/read-all', to: 'notifications#read_all', as: :notifications_read_all
       post 'notifications/:id/read', to: 'notifications#read', as: :notification_read
+      # Connect an AI assistant (MCP); 404 until an admin turns MCP on (docs/mcp.md).
+      get 'ai-assistants', to: 'mcp_connections#index', as: :mcp
+      post 'ai-assistants/tokens', to: 'mcp_connections#create', as: :mcp_tokens
+      delete 'ai-assistants/tokens/:id', to: 'mcp_connections#destroy', as: :mcp_token
       post 'tickets/:id/read', to: 'panel#mark_read', as: :ticket_read
       post 'tickets/:id/unread', to: 'panel#mark_unread', as: :ticket_unread
       resources :tickets, only: %i[index show update] do
@@ -318,6 +322,9 @@ Escalated::Engine.routes.draw do
     # Settings sub-pages, at escalated-laravel's paths.
     get 'settings/csat', to: 'csat_settings#show', as: :settings_csat
     post 'settings/csat', to: 'csat_settings#update', as: :settings_update_csat
+    # MCP server (connect an AI assistant), docs/mcp.md
+    get 'settings/mcp', to: 'mcp_settings#show', as: :settings_mcp
+    post 'settings/mcp', to: 'mcp_settings#update', as: :settings_update_mcp
     get 'settings/data-retention', to: 'data_retention#show', as: :settings_data_retention
     post 'settings/data-retention', to: 'data_retention#update', as: :settings_update_data_retention
     get 'settings/email', to: 'email_settings#show', as: :settings_email

@@ -37,6 +37,9 @@ module Escalated
       API = 'escalated/api/v1'
       STAFF = 'escalated/{admin,agent}'
       VIEW = %w[ticket.view].freeze
+      # Admin settings pages with a controller of their own.
+      SETTING_PAGES = "{#{%w[csat_settings data_retention email_settings mcp_settings public_tickets_settings
+                             database_connection].join(',')}}".freeze
       EDIT = %w[ticket.edit].freeze
 
       # index (and other reads) => group.view; new/edit forms and writes =>
@@ -54,6 +57,7 @@ module Escalated
         # The agent panel's personal routes (ADR 2026-11-05-agent-panel-data).
         ["#{G}/panel#status", []],
         ["#{G}/notifications#*", []],
+        ["#{G}/mcp_connections#*", []],
         ["#{G}/panel\#{mark_read,mark_unread}", VIEW],
         ["#{G}/panel#kb_search", %w[kb.view]],
 
@@ -61,6 +65,8 @@ module Escalated
         ["#{G}/dashboard#index", VIEW],
         ["#{API}/dashboard#index", VIEW],
         ["#{API}/auth\#{validate,me,profile}", []],
+        # Each MCP tool checks the permission it needs (Escalated::Mcp::Tool#permissions_for).
+        ['escalated/api/mcp#handle', []],
         ["#{API}/resources\#{agents,departments,tags,canned_responses,realtime_config}", VIEW],
         ["#{API}/resources#macros", %w[macro.view]],
         ["#{G}/mentions#*", VIEW],
@@ -157,10 +163,8 @@ module Escalated
         ["#{A}/imports#*", %w[settings.manage]],
         ["#{A}/settings\#{index,sso}", %w[settings.view]],
         ["#{A}/settings#*", %w[settings.manage]],
-        ["#{A}/{csat_settings,data_retention,email_settings,public_tickets_settings,database_connection}#show",
-         %w[settings.view]],
-        ["#{A}/{csat_settings,data_retention,email_settings,public_tickets_settings,database_connection}#*",
-         %w[settings.manage]],
+        ["#{A}/#{SETTING_PAGES}#show", %w[settings.view]],
+        ["#{A}/#{SETTING_PAGES}#*", %w[settings.manage]],
 
         # ---- Newsletters (ADR 2026-05-19-newsletter-system) ---------------------------------
         ["#{A}/newsletter{s,_lists,_templates,_settings}#*", %w[newsletters.manage]]

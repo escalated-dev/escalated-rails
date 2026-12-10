@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **MCP server: connect an AI assistant.** Agents can connect Claude Code, Claude Desktop, Cursor, VS Code and other MCP clients to work tickets as themselves, at `{api_prefix}/mcp` (Streamable HTTP, stateless JSON-RPC 2.0, protocol revisions 2025-06-18 and 2025-03-26). Tools: `list_tickets`, `get_ticket`, `search_knowledge_base`, `list_canned_responses`, `add_internal_note`, `update_ticket` and, only when an admin allows it, `reply_to_customer`. Tools respect ticket visibility, department scoping, the ticket policy and roles and permissions, and write through the same services as the agent UI; replies and notes made this way carry `metadata.source = "mcp"`. Off by default: until an admin turns it on (Admin > Settings > MCP server: `mcp_enabled`, `mcp_allow_customer_replies` off, `mcp_allow_ticket_updates` on; fallback `config.mcp`, then `ESCALATED_MCP_*`), the endpoint and the new agent routes answer 404. It does not need `config.api_enabled`. Two additive migrations: `api_tokens.kind` and `replies.metadata`, both nullable. See docs/mcp.md.
+- **"Connect an AI assistant" agent page** (`GET /support/agent/ai-assistants`, `escalated.agent.mcp.*`): creates a token (kind `mcp`, ability `agent`, named `MCP: <name>`) shown once with client instructions, lists the agent's connections with last-used times and revokes them. Its URL is shared to agents as `escalated.mcp_connect_url` while MCP is on. The admin settings page gets a `setting_pages` prop linking to Admin > Settings > MCP server.
+
+### Changed
+- Staff API tokens of kind `mcp` are refused (403) everywhere but the MCP endpoint. No existing token has that kind.
+
 ## [0.7.15] - 2026-11-25
 ### Security
 - **The staff API now checks each token's abilities and its owner.** Before, any valid token could call every staff endpoint, including deleting tickets, whatever abilities it was given and whoever owned it. Now, as in escalated-laravel, abilities are `agent`, `admin` and `*` and are not hierarchical: staff endpoints need an `agent` or `*` token whose owner is still an agent or admin, and `DELETE /tickets/:reference` needs an `admin` or `*` token whose owner is still an admin. Refusals answer 403 with `Insufficient permissions.` or `User no longer has agent access.`. `GET /auth/me`, `PATCH /auth/profile` and attachment downloads still accept any valid token, since they only reach the caller's own account or files.

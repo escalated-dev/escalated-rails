@@ -20,19 +20,20 @@ module Escalated
       )
     end
 
-    def reply_received(ticket, reply)
+    # With a recipient (a user, e.g. a follower), mail only them. Without one,
+    # the requester if staff replied, or the assignee if the requester did.
+    # An internal note is never emailed to anyone, as in escalated-laravel.
+    def reply_received(ticket, reply, recipient = nil)
+      return if reply.respond_to?(:is_internal) && reply.is_internal
+
       @ticket = ticket
       @reply = reply
       load_branding
 
-      # Notify the requester if an agent replied, or notify the assignee if the customer replied
-      recipient = if reply.author == ticket.requester
-                    recipient_email(ticket.assignee, ticket)
-                  else
-                    recipient_email(ticket.requester, ticket)
-                  end
+      recipient ||= reply.author == ticket.requester ? ticket.assignee : ticket.requester
+      address = recipient_email(recipient, ticket)
 
-      return unless recipient
+      return unless address
 
       # Own Message-ID includes the reply id so clients can deduplicate
       # across send/receive legs.
@@ -41,29 +42,35 @@ module Escalated
       apply_signed_reply_to(ticket)
 
       mail(
-        to: recipient,
+        to: address,
         subject: I18n.t('escalated.mailer.reply', reference: ticket.reference, subject: ticket.subject)
       )
     end
 
-    def ticket_assigned(ticket)
+    # With a recipient (a user, e.g. a follower), mail only them; without
+    # one, the assignee.
+    def ticket_assigned(ticket, recipient = nil)
       @ticket = ticket
       @assignee = ticket.assignee
       load_branding
 
-      return unless recipient_email(@assignee, ticket)
+      recipient ||= @assignee
+      return unless recipient_email(recipient, ticket)
 
       set_threading_headers(ticket)
       apply_signed_reply_to(ticket)
 
       mail(
-        to: recipient_email(@assignee, ticket),
+        to: recipient_email(recipient, ticket),
         subject: I18n.t('escalated.mailer.assigned', reference: ticket.reference, subject: ticket.subject)
       )
     end
 
-    def status_changed(ticket)
-      return unless recipient_email(ticket.requester, ticket)
+    # With a recipient (a user, e.g. a follower), mail only them; without
+    # one, the requester.
+    def status_changed(ticket, recipient = nil)
+      recipient ||= ticket.requester
+      return unless recipient_email(recipient, ticket)
 
       @ticket = ticket
       load_branding
@@ -72,7 +79,7 @@ module Escalated
       apply_signed_reply_to(ticket)
 
       mail(
-        to: recipient_email(ticket.requester, ticket),
+        to: recipient_email(recipient, ticket),
         subject: I18n.t('escalated.mailer.status_updated', reference: ticket.reference, status: ticket.status.humanize)
       )
     end

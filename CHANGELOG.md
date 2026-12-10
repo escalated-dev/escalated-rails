@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **Internal notes were emailed to the customer when the ticket had followers.** For each follower, the follower notification sent the requester's (or assignee's) email instead of one to the follower, so the requester got a copy of an internal note once per follower, a public reply or status change once more per follower, and followers got nothing. Follower emails now go to the follower, once each, and no email is sent for an internal note, to followers or anyone else, as in escalated-laravel. `TicketMailer#reply_received`, `#status_changed` and `#ticket_assigned` take an optional recipient; without one they mail who they did before.
+
 ## [0.7.15] - 2026-11-25
 ### Security
 - **The staff API now checks each token's abilities and its owner.** Before, any valid token could call every staff endpoint, including deleting tickets, whatever abilities it was given and whoever owned it. Now, as in escalated-laravel, abilities are `agent`, `admin` and `*` and are not hierarchical: staff endpoints need an `agent` or `*` token whose owner is still an agent or admin, and `DELETE /tickets/:reference` needs an `admin` or `*` token whose owner is still an admin. Refusals answer 403 with `Insufficient permissions.` or `User no longer has agent access.`. `GET /auth/me`, `PATCH /auth/profile` and attachment downloads still accept any valid token, since they only reach the caller's own account or files.

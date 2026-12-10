@@ -30,8 +30,24 @@ module Escalated
             in_reply_to: safe_param(params, 'In-Reply-To'),
             references: parse_references(safe_param(params, 'References')),
             headers: parse_headers(safe_param(params, 'message-headers')),
-            attachments: []
+            attachments: [],
+            authentication: authentication(safe_param(params, 'message-headers'))
           )
+        end
+
+        # Sender authentication from the first Authentication-Results header
+        # in message-headers, which Mailgun sends in message order, top first.
+        # Only that one is read: it is the one the receiving server added, and
+        # later ones arrived with the message. It counts only once its
+        # authserv-id is trusted (see SenderAuthentication.evaluate).
+        def authentication(headers_json)
+          parsed = begin
+            headers_json.is_a?(Array) ? headers_json : JSON.parse(headers_json.to_s)
+          rescue JSON::ParserError
+            nil
+          end
+          ordered = Array(parsed).select { |pair| pair.is_a?(Array) && pair.size == 2 }
+          SenderAuthentication.from_ordered_headers(ordered.map { |name, value| [name.to_s, value.to_s] })
         end
 
         # Verify the Mailgun webhook signature.

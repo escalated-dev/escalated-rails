@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Agent reply by email, off by default** (`config.agent_replies = { enabled: true }`, `ESCALATED_AGENT_EMAIL_REPLIES`, or Admin > Settings). Staff answer a ticket notification from their own mailbox: each staff copy carries a Reply-To signed for that person (`reply+{ticket}.a{user}.{mac16}@domain`), and a reply to it posts on the ticket as them, or as an internal note when its first line is `#note`. The From address must be the user's own, the user must still be staff with access to the ticket, and sender authentication (DMARC, or aligned SPF and DKIM) must pass: SES receipt verdicts count, and an `Authentication-Results` header counts only from an authserv-id listed in `trusted_authserv_ids`. Rejected replies are kept with status `rejected` and the agent is told at their stored address, at most three times an hour. Quoted history is cut from agent replies. docs/agent-email-replies.md has the details.
+- `config.reopen_on_reply` (`requester`, `agent`: `always`, `resolved_only` or `never`) and `config.strip_quoted_requester_replies`, also on the Settings page. The defaults keep today's behaviour: requester replies reopen a resolved or closed ticket, and requester replies are saved whole.
+- The admin Settings page gets these options with a `supported_settings` list and an `agent_replies_notice` prop, which explains that `config.email_inbound_secret` must be set before agent replies can be turned on.
+
+### Changed
+- While agent replies are on, the SLA breach and escalation notifications are sent as one message per recipient instead of one message to all of them, so each staff member gets their own Reply-To. Notifications start with a "Reply above this line" marker while agent replies or requester stripping are on. With both off, outgoing mail is unchanged.
+- `Escalated::InboundEmail` statuses gain `rejected` and `ignored` (the column is a string, so there is no migration).
+
 ## [0.7.15] - 2026-11-25
 ### Security
 - **The staff API now checks each token's abilities and its owner.** Before, any valid token could call every staff endpoint, including deleting tickets, whatever abilities it was given and whoever owned it. Now, as in escalated-laravel, abilities are `agent`, `admin` and `*` and are not hierarchical: staff endpoints need an `agent` or `*` token whose owner is still an agent or admin, and `DELETE /tickets/:reference` needs an `admin` or `*` token whose owner is still an admin. Refusals answer 403 with `Insufficient permissions.` or `User no longer has agent access.`. `GET /auth/me`, `PATCH /auth/profile` and attachment downloads still accept any valid token, since they only reach the caller's own account or files.

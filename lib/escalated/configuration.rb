@@ -275,21 +275,7 @@ module Escalated
       @imap_password = nil
       @imap_mailbox = 'INBOX'
 
-      # Agent reply by email, off by default. ESCALATED_AGENT_EMAIL_REPLIES,
-      # ESCALATED_AGENT_EMAIL_REPLIES_REQUIRE_AUTH and
-      # ESCALATED_AGENT_EMAIL_REPLIES_TRUSTED_AUTHSERV_IDS (comma-separated)
-      # set the defaults.
-      @agent_replies = {
-        enabled: env_flag('ESCALATED_AGENT_EMAIL_REPLIES', default: false),
-        require_authentication: env_flag('ESCALATED_AGENT_EMAIL_REPLIES_REQUIRE_AUTH', default: true),
-        trusted_authserv_ids: ENV.fetch('ESCALATED_AGENT_EMAIL_REPLIES_TRUSTED_AUTHSERV_IDS', '')
-                                 .split(',').map(&:strip).reject(&:empty?)
-      }
-      @reopen_on_reply = {
-        requester: ENV.fetch('ESCALATED_REOPEN_ON_REQUESTER_REPLY', 'always'),
-        agent: ENV.fetch('ESCALATED_REOPEN_ON_AGENT_REPLY', 'never')
-      }
-      @strip_quoted_requester_replies = env_flag('ESCALATED_STRIP_QUOTED_REQUESTER_REPLIES', default: false)
+      assign_reply_defaults
 
       # UI defaults
       @ui_enabled = true
@@ -478,6 +464,24 @@ module Escalated
     end
 
     private
+
+    # Agent reply by email, off by default. ESCALATED_AGENT_EMAIL_REPLIES,
+    # ESCALATED_AGENT_EMAIL_REPLIES_REQUIRE_AUTH and
+    # ESCALATED_AGENT_EMAIL_REPLIES_TRUSTED_AUTHSERV_IDS (comma-separated)
+    # set the defaults, as do the reopen and quote-stripping variables.
+    def assign_reply_defaults
+      @agent_replies = {
+        enabled: env_flag('ESCALATED_AGENT_EMAIL_REPLIES', default: false),
+        require_authentication: env_flag('ESCALATED_AGENT_EMAIL_REPLIES_REQUIRE_AUTH', default: true),
+        trusted_authserv_ids: ENV.fetch('ESCALATED_AGENT_EMAIL_REPLIES_TRUSTED_AUTHSERV_IDS', '')
+                                 .split(',').map(&:strip).reject(&:empty?)
+      }
+      @reopen_on_reply = {
+        requester: ENV.fetch('ESCALATED_REOPEN_ON_REQUESTER_REPLY', 'always'),
+        agent: ENV.fetch('ESCALATED_REOPEN_ON_AGENT_REPLY', 'never')
+      }
+      @strip_quoted_requester_replies = env_flag('ESCALATED_STRIP_QUOTED_REQUESTER_REPLIES', default: false)
+    end
 
     def env_flag(name, default:)
       value = ENV.fetch(name, '').strip.downcase

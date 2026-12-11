@@ -23,7 +23,9 @@ module Escalated
           # Why the agent reply switches are missing, or nil.
           agent_replies_notice: agent_replies_notice,
           # Whether the recurring jobs run (Escalated::SchedulerHealth).
-          scheduler: Escalated::SchedulerHealth.status_with_warning
+          scheduler: Escalated::SchedulerHealth.status_with_warning,
+          # Settings that have a page of their own, linked from this one.
+          setting_pages: setting_pages
         }
       end
 
@@ -109,6 +111,18 @@ module Escalated
       end
 
       private
+
+      # Settings pages of their own, linked from the main settings page:
+      # { key, label, description, url }.
+      def setting_pages
+        [{
+          key: 'mcp',
+          label: 'MCP server',
+          description: 'Let agents connect AI assistants such as Claude, Cursor or VS Code to work tickets as ' \
+                       'themselves.',
+          url: escalated.admin_settings_mcp_path
+        }]
+      end
 
       BOOLEAN_SETTINGS = %w[guest_tickets_enabled allow_customer_close inbound_email_enabled show_powered_by
                             knowledge_base_enabled knowledge_base_public knowledge_base_feedback_enabled].freeze

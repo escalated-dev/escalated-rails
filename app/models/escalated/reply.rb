@@ -24,6 +24,7 @@ module Escalated
     # it is not mistaken for the customer's (agent unread markers).
     attr_accessor :system_authored
 
+    before_create :stamp_source
     after_create :touch_ticket
     after_create :process_mentions
     after_create :record_customer_activity
@@ -45,6 +46,15 @@ module Escalated
     end
 
     private
+
+    # Where the reply came from (metadata.source), set by
+    # Escalated::Mcp::ReplySource for replies written through the MCP server.
+    def stamp_source
+      source = Escalated::Mcp::ReplySource.take
+      return unless source && has_attribute?(:metadata)
+
+      self.metadata = (metadata.is_a?(Hash) ? metadata : {}).merge('source' => source)
+    end
 
     def touch_ticket
       ticket.touch

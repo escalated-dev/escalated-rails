@@ -60,6 +60,8 @@ module Escalated
         ["#{G}/mcp_connections#*", []],
         ["#{G}/panel\#{mark_read,mark_unread}", VIEW],
         ["#{G}/panel#kb_search", %w[kb.view]],
+        # AI assist: any agent who can see the ticket. docs/ai-assist.md
+        ["#{G}/ai_assist#*", VIEW],
 
         # ---- Tickets (admin and agent panels, staff API) ---------------------
         ["#{G}/dashboard#index", VIEW],
@@ -161,6 +163,10 @@ module Escalated
 
         # ---- Settings ------------------------------------------------------------------------
         ["#{A}/imports#*", %w[settings.manage]],
+        # AI assist: the page and usage read, everything else (including the
+        # outbound test and model list) manages. docs/ai-assist.md
+        ["#{A}/ai_assist_settings\#{index,usage}", %w[settings.view]],
+        ["#{A}/ai_assist_settings#*", %w[settings.manage]],
         ["#{A}/settings\#{index,sso}", %w[settings.view]],
         ["#{A}/settings#*", %w[settings.manage]],
         ["#{A}/#{SETTING_PAGES}#show", %w[settings.view]],

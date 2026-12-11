@@ -96,6 +96,10 @@ Escalated::Engine.routes.draw do
       delete 'ai-assistants/tokens/:id', to: 'mcp_connections#destroy', as: :mcp_token
       post 'tickets/:id/read', to: 'panel#mark_read', as: :ticket_read
       post 'tickets/:id/unread', to: 'panel#mark_unread', as: :ticket_unread
+      # AI assist (docs/ai-assist.md). 404 while it or the feature is off.
+      post 'tickets/:id/ai/suggest-reply', to: 'ai_assist#suggest_reply', as: :ticket_ai_suggest_reply
+      post 'tickets/:id/ai/summarize', to: 'ai_assist#summarize', as: :ticket_ai_summarize
+      post 'ai/rewrite', to: 'ai_assist#rewrite', as: :ai_rewrite
       resources :tickets, only: %i[index show update] do
         member do
           post :reply
@@ -325,6 +329,17 @@ Escalated::Engine.routes.draw do
     # MCP server (connect an AI assistant), docs/mcp.md
     get 'settings/mcp', to: 'mcp_settings#show', as: :settings_mcp
     post 'settings/mcp', to: 'mcp_settings#update', as: :settings_update_mcp
+    # AI assist (docs/ai-assist.md). The page stays reachable while the
+    # feature is off, so an admin can set it up and turn it on.
+    get 'settings/ai', to: 'ai_assist_settings#index', as: :settings_ai
+    post 'settings/ai', to: 'ai_assist_settings#update', as: :settings_update_ai
+    get 'settings/ai/usage', to: 'ai_assist_settings#usage', as: :settings_ai_usage
+    post 'settings/ai/test', to: 'ai_assist_settings#test', as: :settings_ai_test
+    post 'settings/ai/models', to: 'ai_assist_settings#models', as: :settings_ai_models
+    post 'settings/ai/connections', to: 'ai_assist_settings#store_connection', as: :settings_ai_connections
+    match 'settings/ai/connections/:id', to: 'ai_assist_settings#update_connection', via: %i[put patch],
+                                         as: :settings_ai_connection
+    delete 'settings/ai/connections/:id', to: 'ai_assist_settings#destroy_connection'
     get 'settings/data-retention', to: 'data_retention#show', as: :settings_data_retention
     post 'settings/data-retention', to: 'data_retention#update', as: :settings_update_data_retention
     get 'settings/email', to: 'email_settings#show', as: :settings_email

@@ -189,7 +189,7 @@ The admin Settings page warns when they are not running. Recipes are in [docs/op
 - [Configuration, hosting modes, events and routes](docs/operations.md) · [Named routes](docs/named-routes.md)
 - [Agent panel](docs/agent-panel.md) · [AI assist](docs/ai-assist.md) · [Access control](docs/access-control.md) · [Ticket access and routing](docs/ticket-access-and-routing.md)
 - [Inbound email](docs/inbound-email.md) · [Embedding the widget](docs/embedding-the-widget.md) · [Embedding the admin](docs/embedding-admin.md)
-- [Guest access](docs/guest-access.md) · [Private attachments](docs/private-attachments.md)
+- [Guest access](docs/guest-access.md) · [Private attachments](docs/private-attachments.md) · [AI assistants (MCP)](docs/mcp.md)
 - [Plugin SDK](docs/plugin-sdk.md) · [Plugins](docs/plugins.md) · [Newsletters](docs/newsletters.md)
 
 Escalated is also available for [Laravel](https://github.com/escalated-dev/escalated-laravel), [Django](https://github.com/escalated-dev/escalated-django), [NestJS](https://github.com/escalated-dev/escalated-nestjs), [AdonisJS](https://github.com/escalated-dev/escalated-adonis), [Symfony](https://github.com/escalated-dev/escalated-symfony), [Phoenix](https://github.com/escalated-dev/escalated-phoenix), [Go](https://github.com/escalated-dev/escalated-go), [.NET](https://github.com/escalated-dev/escalated-dotnet), [Spring](https://github.com/escalated-dev/escalated-spring), [WordPress](https://github.com/escalated-dev/escalated-wordpress) and [Filament](https://github.com/escalated-dev/escalated-filament). The UI lives in [escalated](https://github.com/escalated-dev/escalated).

@@ -151,6 +151,12 @@ module Escalated
                   :api_token_refresher,
                   :api_profile_updater,
                   :api_logout,
+                  # The MCP server (docs/mcp.md): fallbacks for the mcp_* admin
+                  # settings ({ enabled:, allow_customer_replies:,
+                  # allow_ticket_updates: }) plus allowed_origins:, the browser
+                  # origins besides this app's that may call the endpoint.
+                  # ESCALATED_MCP_ENABLED.
+                  :mcp,
                   # Install-level access switches (ADR 2026-10-29): a hash of
                   # roles_permissions / two_factor / sso booleans. Unset keys fall
                   # back to ESCALATED_ROLES_PERMISSIONS / _TWO_FACTOR / _SSO, else off.
@@ -250,6 +256,7 @@ module Escalated
       @api_rate_limit = 60
       @api_token_expiry_days = nil
       @api_prefix = 'support/api/v1'
+      @mcp = {}
 
       # Per-client-IP limits on the unauthenticated guest endpoints (widget and
       # guest-form ticket submission, guest replies). Over the limit: 429 with

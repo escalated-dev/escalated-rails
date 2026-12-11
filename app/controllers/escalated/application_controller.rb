@@ -200,6 +200,9 @@ module Escalated
     def agent_panel_shared
       user = escalated_current_user
       data = { agent_status: Escalated::AgentStatus.for(user), agent_statuses: Escalated::AgentStatus.values }
+      # The "Connect an AI assistant" page, linked from the agent rail while
+      # an admin has MCP turned on (docs/mcp.md).
+      data[:mcp_connect_url] = escalated.agent_mcp_path if Escalated::Mcp::Settings.enabled?
       if Escalated::Services::AgentNotificationFeed.available?
         data[:notifications] = { unread_count: Escalated::Services::AgentNotificationFeed.unread_count(user) }
       end

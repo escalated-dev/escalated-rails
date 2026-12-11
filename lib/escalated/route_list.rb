@@ -65,6 +65,9 @@ module Escalated
       'escalated.agent.notifications.index' => ['agent/notifications', GET],
       'escalated.agent.notifications.read-all' => ['agent/notifications/read-all', POST],
       'escalated.agent.notifications.read' => ['agent/notifications/{id}/read', POST],
+      'escalated.agent.mcp.index' => ['agent/ai-assistants', GET],
+      'escalated.agent.mcp.tokens.store' => ['agent/ai-assistants/tokens', POST],
+      'escalated.agent.mcp.tokens.destroy' => ['agent/ai-assistants/tokens/{id}', DELETE],
 
       # Admin tickets
       **ticket_actions('admin'),
@@ -143,6 +146,8 @@ module Escalated
       'escalated.admin.settings.ai.connections.destroy' => ['admin/settings/ai/connections/{id}', DELETE],
       'escalated.admin.settings.csat' => ['admin/settings/csat', GET],
       'escalated.admin.settings.csat.update' => ['admin/settings/csat', POST],
+      'escalated.admin.settings.mcp' => ['admin/settings/mcp', GET],
+      'escalated.admin.settings.mcp.update' => ['admin/settings/mcp', POST],
       'escalated.admin.settings.data-retention' => ['admin/settings/data-retention', GET],
       'escalated.admin.settings.data-retention.update' => ['admin/settings/data-retention', POST],
       'escalated.admin.settings.email' => ['admin/settings/email', GET],

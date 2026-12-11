@@ -11,7 +11,12 @@ module Escalated
       pending: 'pending',
       processed: 'processed',
       failed: 'failed',
-      spam: 'spam'
+      spam: 'spam',
+      # Refused on purpose, such as an agent's emailed reply that failed a
+      # check; the reason code is in error_message.
+      rejected: 'rejected',
+      # Not acted on, such as an out-of-office reply to an agent address.
+      ignored: 'ignored'
     }
 
     validates :from_email, presence: true
@@ -43,6 +48,25 @@ module Escalated
     def mark_spam!
       update!(
         status: :spam,
+        processed_at: Time.current
+      )
+    end
+
+    # Record a message that was refused on purpose. The reason code is kept
+    # in error_message.
+    def mark_rejected!(reason, ticket: nil)
+      update!(
+        status: :rejected,
+        error_message: reason.to_s,
+        ticket: ticket || self.ticket,
+        processed_at: Time.current
+      )
+    end
+
+    def mark_ignored!(reason)
+      update!(
+        status: :ignored,
+        error_message: reason.to_s,
         processed_at: Time.current
       )
     end

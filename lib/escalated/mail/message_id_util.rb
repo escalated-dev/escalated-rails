@@ -20,6 +20,15 @@ module Escalated
     # our Message-ID / In-Reply-To headers — the inbound provider webhook
     # verifies the 8-char HMAC-SHA256 prefix before routing a reply to
     # its ticket.
+    #
+    # ## Agent Reply-To format (agent reply by email)
+    #   reply+{ticket_id}.a{user_id}.{mac16}@{domain}
+    #
+    # Given only to a staff member's notifications. It names the ticket and
+    # the recipient, and the MAC (the first 16 hex characters of
+    # HMAC-SHA256 over "{ticket_id}|{user_id}|agent") binds the two, so it
+    # cannot be edited to point at another ticket or another person. The
+    # requester format above is unchanged.
     module MessageIdUtil
       module_function
 
@@ -64,6 +73,65 @@ module Escalated
         secure_compare(expected.downcase, m[2].downcase) ? ticket_id : nil
       rescue ArgumentError
         nil
+      end
+
+      # Hex characters of HMAC-SHA256 kept in an agent Reply-To (64 bits).
+      AGENT_MAC_LENGTH = 16
+
+      # User ids that may appear in an agent Reply-To. Anything else would
+      # not be a valid email local part, so such a user keeps the requester
+      # format instead.
+      AGENT_USER_ID_PATTERN = '[A-Za-z0-9-]{1,64}'
+
+      AGENT_LOCAL_PART = /\Areply\+(\d+)\.a(#{AGENT_USER_ID_PATTERN})\.(\h{#{AGENT_MAC_LENGTH}})\z/i
+
+      # Build an agent Reply-To address of the form
+      # `reply+{ticket_id}.a{user_id}.{mac16}@{domain}`, or nil when the
+      # user id cannot be written into an address.
+      def build_agent_reply_to(ticket_id, user_id, secret, domain)
+        user_id = user_id.to_s
+        return nil unless user_id.match?(/\A#{AGENT_USER_ID_PATTERN}\z/)
+
+        "reply+#{ticket_id}.a#{user_id}.#{sign_agent(ticket_id, user_id, secret)}@#{domain}"
+      end
+
+      # Whether an address has the agent Reply-To shape. Says nothing about
+      # whether its MAC is valid: use verify_agent_reply_to for that.
+      def agent_reply_to?(address)
+        !parse_agent_reply_to(address).nil?
+      end
+
+      # Verify an agent Reply-To (full address or local part). Returns
+      # `[ticket_id, user_id]` when the MAC matches, `nil` otherwise. The
+      # user id is returned as a string, spelled as in the address: it may
+      # be an integer, a UUID or a ULID.
+      def verify_agent_reply_to(address, secret)
+        return nil if secret.to_s.empty?
+
+        parsed = parse_agent_reply_to(address)
+        return nil unless parsed
+
+        ticket_id, user_id, mac = parsed
+        secure_compare(sign_agent(ticket_id, user_id, secret), mac.downcase) ? [ticket_id, user_id] : nil
+      end
+
+      def parse_agent_reply_to(address)
+        return nil if address.blank?
+
+        at = address.rindex('@')
+        local = at ? address[0...at] : address
+        return nil unless (m = local.match(AGENT_LOCAL_PART))
+
+        [Integer(m[1], 10), m[2], m[3]]
+      rescue ArgumentError
+        nil
+      end
+
+      # MAC for an agent Reply-To: HMAC-SHA256 over "{ticket_id}|{user_id}|agent",
+      # first AGENT_MAC_LENGTH hex characters. The "agent" suffix keeps it
+      # from ever equalling a MAC made for another purpose with the same key.
+      def sign_agent(ticket_id, user_id, secret)
+        OpenSSL::HMAC.hexdigest('SHA256', secret, "#{ticket_id}|#{user_id}|agent")[0, AGENT_MAC_LENGTH]
       end
 
       # 8-character HMAC-SHA256 prefix over the ticket id.

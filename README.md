@@ -188,7 +188,7 @@ The admin Settings page warns when they are not running. Recipes are in [docs/op
 - [All features](docs/features.md) · [Getting started](docs/getting-started.md) · [Frontend integration](docs/frontend-integration.md)
 - [Configuration, hosting modes, events and routes](docs/operations.md) · [Named routes](docs/named-routes.md)
 - [Agent panel](docs/agent-panel.md) · [AI assist](docs/ai-assist.md) · [Access control](docs/access-control.md) · [Ticket access and routing](docs/ticket-access-and-routing.md)
-- [Inbound email](docs/inbound-email.md) · [Embedding the widget](docs/embedding-the-widget.md) · [Embedding the admin](docs/embedding-admin.md)
+- [Inbound email](docs/inbound-email.md) · [Agent reply by email](docs/agent-email-replies.md) · [Embedding the widget](docs/embedding-the-widget.md) · [Embedding the admin](docs/embedding-admin.md)
 - [Guest access](docs/guest-access.md) · [Private attachments](docs/private-attachments.md) · [AI assistants (MCP)](docs/mcp.md)
 - [Plugin SDK](docs/plugin-sdk.md) · [Plugins](docs/plugins.md) · [Newsletters](docs/newsletters.md)
 

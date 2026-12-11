@@ -1,0 +1,8 @@
+<%# Agent reply by email: the marker the inbound side cuts at, and the hint
+    on a staff member's copy. Renders nothing while both options are off. -%>
+<% if @reply_marker -%>
+<p><%= Escalated::Mail::QuotedReply.marker_line %></p>
+<% end -%>
+<% if @agent_reply_hint -%>
+<p><%= t('escalated.mailer.agent_reply_hint') %></p>
+<% end -%>

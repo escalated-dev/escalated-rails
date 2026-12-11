@@ -42,6 +42,15 @@ module Escalated
             return inbound_email
           end
 
+          # A reply sent to a staff member's own Reply-To (agent reply by
+          # email). Handled completely here: it either posts on the ticket as
+          # that staff member or is rejected, and never opens a ticket.
+          agent_address = agent_reply_address(message)
+          if agent_address
+            AgentEmailReplyService.process(message, agent_address, inbound_email)
+            return inbound_email
+          end
+
           begin
             ActiveRecord::Base.transaction do
               ticket, reply = resolve_and_process(message)
@@ -56,6 +65,49 @@ module Escalated
           end
 
           inbound_email
+        end
+
+        # Reopen a resolved or closed ticket after an emailed reply, as
+        # reopen_on_reply says for this kind of reply (:requester or :agent):
+        # always (resolved or closed), resolved_only, or never.
+        def reopen_after_reply(ticket, kind, actor)
+          reopen = case Support::InboundEmailSettings.reopen_on_reply(kind)
+                   when Support::InboundEmailSettings::REOPEN_ALWAYS then ticket.resolved? || ticket.closed?
+                   when Support::InboundEmailSettings::REOPEN_RESOLVED_ONLY then ticket.resolved?
+                   else false
+                   end
+
+          Services::TicketService.reopen(ticket, actor: actor) if reopen
+        end
+
+        # Sanitize inbound HTML down to ALLOWED_TAGS.
+        def sanitize_html(html)
+          return html if html.blank?
+
+          # Use Rails' built-in sanitizer if available
+          if defined?(ActionView::Base)
+            # An instance since Rails 7.1, a class before.
+            sanitizer = ActionView::Base.safe_list_sanitizer
+            sanitizer = sanitizer.new if sanitizer.is_a?(Class)
+            sanitizer.sanitize(
+              html,
+              tags: ALLOWED_TAGS,
+              attributes: %w[href src alt title class style id]
+            )
+          else
+            # Fallback: strip all tags except allowed
+            clean = html.dup
+            # Remove script tags and their content
+            clean.gsub!(%r{<script\b[^>]*>.*?</script>}mi, '')
+            # Remove event handlers
+            clean.gsub!(/\s+on\w+\s*=\s*["'][^"']*["']/i, '')
+            clean.gsub!(/\s+on\w+\s*=\s*\S+/i, '')
+            # Remove javascript: protocol
+            clean.gsub!(/\b(href|src|action)\s*=\s*["']?\s*javascript\s*:/i, '\1="')
+            # Remove dangerous data: URLs
+            clean.gsub!(%r{\b(href|src|action)\s*=\s*["']?\s*data\s*:(?!image/)}i, '\1="')
+            clean
+          end
         end
 
         private
@@ -165,12 +217,14 @@ module Escalated
         end
 
         # Add a reply to an existing ticket as its requester (nil for a guest
-        # ticket), and reopen the ticket if it was resolved or closed.
+        # ticket), and reopen a resolved or closed ticket as
+        # reopen_on_reply[:requester] says (default: always, as before).
         #
         # @return [Escalated::Reply]
         def add_reply_to_ticket(ticket, message)
           author = ticket.requester
-          body = get_sanitized_body(message)
+          body = get_sanitized_body(message,
+                                    strip_quotes: Support::InboundEmailSettings.strip_quoted_requester_replies?)
 
           body = "(empty reply from #{message.from_email})" if body.blank?
 
@@ -181,7 +235,7 @@ module Escalated
                                                   is_system: false
                                                 })
 
-          Services::TicketService.reopen(ticket, actor: author) if ticket.resolved? || ticket.closed?
+          reopen_after_reply(ticket, :requester, author)
 
           Rails.logger.info(
             "[Escalated::InboundEmailService] Added reply to ticket #{ticket.reference} from #{message.from_email}"
@@ -254,40 +308,28 @@ module Escalated
           ticket
         end
 
-        def sanitize_html(html)
-          return html if html.blank?
-
-          # Use Rails' built-in sanitizer if available
-          if defined?(ActionView::Base)
-            ActionView::Base.safe_list_sanitizer.new.sanitize(
-              html,
-              tags: ALLOWED_TAGS,
-              attributes: %w[href src alt title class style id]
-            )
-          else
-            # Fallback: strip all tags except allowed
-            clean = html.dup
-            # Remove script tags and their content
-            clean.gsub!(%r{<script\b[^>]*>.*?</script>}mi, '')
-            # Remove event handlers
-            clean.gsub!(/\s+on\w+\s*=\s*["'][^"']*["']/i, '')
-            clean.gsub!(/\s+on\w+\s*=\s*\S+/i, '')
-            # Remove javascript: protocol
-            clean.gsub!(/\b(href|src|action)\s*=\s*["']?\s*javascript\s*:/i, '\1="')
-            # Remove dangerous data: URLs
-            clean.gsub!(%r{\b(href|src|action)\s*=\s*["']?\s*data\s*:(?!image/)}i, '\1="')
-            clean
-          end
-        end
-
-        def get_sanitized_body(message)
+        # The body to save, preferring plain text; HTML is sanitized. With
+        # strip_quotes, quoted history is cut first (Mail::QuotedReply).
+        def get_sanitized_body(message, strip_quotes: false)
           if message.body_text.present?
-            message.body_text
+            strip_quotes ? Mail::QuotedReply.strip_text(message.body_text) : message.body_text
           elsif message.body_html.present?
-            sanitize_html(message.body_html) || ''
+            html = strip_quotes ? Mail::QuotedReply.strip_html(message.body_html) : message.body_html
+            sanitize_html(html) || ''
           else
             ''
           end
+        end
+
+        # The agent Reply-To this message was sent to, if any. Only looked for
+        # while agent replies are on and an inbound secret is set; otherwise
+        # such a message takes today's path. The shape is enough to claim the
+        # message: whether the MAC is valid is decided in AgentEmailReplyService,
+        # so a forged address is rejected rather than opening a ticket.
+        def agent_reply_address(message)
+          return nil unless Support::InboundEmailSettings.agent_reply_addresses?
+
+          message.recipient_addresses.find { |address| Mail::MessageIdUtil.agent_reply_to?(address) }
         end
 
         # Look up a user in the host application by email.

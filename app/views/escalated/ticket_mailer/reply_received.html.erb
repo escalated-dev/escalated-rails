@@ -1,2 +1,2 @@
-<p><%= @ticket.reference %></p>
+<%= render 'escalated/ticket_mailer/reply_marker' %><p><%= @ticket.reference %></p>
 <% if @reply %><p><%= @reply.body %></p><% end %>

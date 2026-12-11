@@ -176,7 +176,7 @@ module Escalated
         def send_escalation_email(ticket, rule)
           return unless Escalated.configuration.notification_channels.include?(:email)
 
-          Escalated::TicketMailer.ticket_escalated(ticket, rule).deliver_later
+          Escalated::TicketMailer.deliver_ticket_escalated(ticket, rule)
         end
       end
     end

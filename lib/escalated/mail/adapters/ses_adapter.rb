@@ -132,7 +132,6 @@ module Escalated
 
         def build_inbound_message(ses_message)
           mail_data = ses_message['mail'] || {}
-          ses_message['receipt'] || {}
           content = ses_message['content']
 
           headers = extract_headers(mail_data)
@@ -162,8 +161,26 @@ module Escalated
             in_reply_to: headers['In-Reply-To'],
             references: parse_references(headers['References']),
             headers: headers,
-            attachments: []
+            attachments: [],
+            authentication: authentication(ses_message)
           )
+        end
+
+        # Sender authentication from the SES receipt verdicts
+        # (receipt.spfVerdict / dkimVerdict / dmarcVerdict). The SNS
+        # notification is signed by AWS, so these are trusted; any
+        # Authentication-Results header inside the message is not read.
+        def authentication(ses_message)
+          receipt = ses_message['receipt'].is_a?(Hash) ? ses_message['receipt'] : {}
+          mail_data = ses_message['mail'].is_a?(Hash) ? ses_message['mail'] : {}
+
+          dkim_signatures = Array(mail_data['headers']).filter_map do |header|
+            next unless header.is_a?(Hash) && header['name'].to_s.casecmp?('DKIM-Signature')
+
+            header['value'].to_s
+          end
+
+          SenderAuthentication.from_ses_receipt(receipt, mail_data['source']&.to_s, dkim_signatures)
         end
 
         def extract_headers(mail_data)

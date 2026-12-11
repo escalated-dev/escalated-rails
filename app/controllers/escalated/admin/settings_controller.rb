@@ -13,9 +13,15 @@ module Escalated
         SENSITIVE_KEYS.each do |key|
           settings[key] = Escalated::Support::SecretMask.mask(settings[key]) if settings.key?(key)
         end
+        settings.merge!(reply_by_email_settings)
 
         render_page 'Escalated/Admin/Settings', {
           settings: settings,
+          # The keys this controller saves. The page shows and posts only
+          # these, so the reply-by-email options appear only where they work.
+          supported_settings: supported_settings,
+          # Why the agent reply switches are missing, or nil.
+          agent_replies_notice: agent_replies_notice,
           # Whether the recurring jobs run (Escalated::SchedulerHealth).
           scheduler: Escalated::SchedulerHealth.status_with_warning,
           # Settings that have a page of their own, linked from this one.
@@ -57,10 +63,11 @@ module Escalated
 
       def update
         # Validated before anything is saved, so a bad entry changes nothing.
+        errors = reply_by_email_errors
         origins_error = widget_allowed_origins_error
-        if origins_error
-          errors = { widget_allowed_origins: origins_error }
-          return redirect_to(escalated.admin_settings_path, alert: origins_error, inertia: { errors: errors })
+        errors[:widget_allowed_origins] = origins_error if origins_error
+        if errors.any?
+          return redirect_to(escalated.admin_settings_path, alert: errors.values.first, inertia: { errors: errors })
         end
 
         update_widget_settings
@@ -98,6 +105,7 @@ module Escalated
 
         # Inbound email settings
         update_inbound_email_settings
+        update_reply_by_email_settings
 
         redirect_to escalated.admin_settings_path, notice: I18n.t('escalated.admin.settings.updated')
       end
@@ -118,6 +126,87 @@ module Escalated
 
       BOOLEAN_SETTINGS = %w[guest_tickets_enabled allow_customer_close inbound_email_enabled show_powered_by
                             knowledge_base_enabled knowledge_base_public knowledge_base_feedback_enabled].freeze
+
+      # Every other key update saves from this page, for supported_settings.
+      PAGE_SETTINGS = (BOOLEAN_SETTINGS + %w[
+        chat_enabled auto_close_resolved_after_days max_attachments_per_reply max_attachment_size_kb
+        ticket_reference_prefix widget_allowed_origins widget_enabled widget_color widget_position widget_greeting
+        inbound_email_adapter inbound_email_address mailgun_signing_key postmark_inbound_token ses_region
+        ses_topic_arn imap_host imap_port imap_encryption imap_username imap_password imap_mailbox
+      ]).freeze
+
+      REPLY_SETTINGS = Escalated::Support::InboundEmailSettings
+      REPLY_BOOLEAN_SETTINGS = %w[agent_replies_enabled agent_replies_require_authentication
+                                  agent_replies_notify_on_rejection strip_quoted_requester_replies].freeze
+      REPLY_LIST_SETTINGS = %w[agent_replies_allowed_domains agent_replies_trusted_authserv_ids].freeze
+      DOMAIN_NAME = /\A(?=.{1,253}\z)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}\z/
+      MAIL_SERVER_NAME = /\A[a-z0-9](?:[a-z0-9._-]{0,251}[a-z0-9])?\z/
+
+      # The agent reply switches need config.email_inbound_secret, which
+      # signs the reply addresses. Without one they are left off the page.
+      def supported_settings
+        keys = PAGE_SETTINGS + REPLY_SETTINGS::KEYS
+        keys -= REPLY_SETTINGS::AGENT_REPLY_KEYS if agent_replies_notice
+        keys
+      end
+
+      def agent_replies_notice
+        return nil unless Escalated.configuration.email_inbound_secret.to_s.strip.empty?
+
+        'Agent replies by email need a signing secret. Set config.email_inbound_secret ' \
+          '(ESCALATED_EMAIL_INBOUND_SECRET) in the Escalated initializer to turn them on here.'
+      end
+
+      # The reply-by-email options with the value in effect: a saved setting,
+      # else config.
+      def reply_by_email_settings
+        {
+          'agent_replies_enabled' => REPLY_SETTINGS.agent_replies_enabled?,
+          'agent_replies_require_authentication' => REPLY_SETTINGS.agent_replies_require_authentication?,
+          'agent_replies_allowed_domains' => REPLY_SETTINGS.agent_replies_allowed_domains.join(', '),
+          'agent_replies_notify_on_rejection' => REPLY_SETTINGS.agent_replies_notify_on_rejection?,
+          'agent_replies_trusted_authserv_ids' => REPLY_SETTINGS.trusted_authserv_ids.join(', '),
+          'reopen_on_requester_reply' => REPLY_SETTINGS.reopen_on_reply(:requester),
+          'reopen_on_agent_reply' => REPLY_SETTINGS.reopen_on_reply(:agent),
+          'strip_quoted_requester_replies' => REPLY_SETTINGS.strip_quoted_requester_replies?
+        }
+      end
+
+      def reply_by_email_errors
+        errors = {}
+        %w[reopen_on_requester_reply reopen_on_agent_reply].each do |key|
+          next if !params.key?(key) || REPLY_SETTINGS::REOPEN_MODES.include?(params[key].to_s)
+
+          errors[key.to_sym] = 'Choose always, resolved_only or never.'
+        end
+        { 'agent_replies_allowed_domains' => [DOMAIN_NAME, 'is not a domain name'],
+          'agent_replies_trusted_authserv_ids' => [MAIL_SERVER_NAME, 'is not a mail server name'] }
+          .each do |key, (pattern, message)|
+          next unless params.key?(key)
+
+          invalid = REPLY_SETTINGS.parse_list(params[key].to_s).grep_v(pattern)
+          errors[key.to_sym] = %("#{invalid.first}" #{message}.) if invalid.any?
+        end
+        errors
+      end
+
+      # Each key is saved only when the form sends it. Lists are stored
+      # normalised ("a.com, b.com").
+      def update_reply_by_email_settings
+        REPLY_BOOLEAN_SETTINGS.each do |key|
+          next unless params.key?(key)
+
+          Escalated::EscalatedSetting.set(key, params[key].to_s.in?(%w[1 true on]) ? '1' : '0')
+        end
+        REPLY_LIST_SETTINGS.each do |key|
+          next unless params.key?(key)
+
+          Escalated::EscalatedSetting.set(key, REPLY_SETTINGS.parse_list(params[key].to_s).join(', '))
+        end
+        %w[reopen_on_requester_reply reopen_on_agent_reply].each do |key|
+          Escalated::EscalatedSetting.set(key, params[key].to_s) if params.key?(key)
+        end
+      end
 
       # two_factor_required only while two-factor is switched on.
       def boolean_settings

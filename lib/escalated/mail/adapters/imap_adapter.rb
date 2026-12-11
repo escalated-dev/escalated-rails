@@ -138,7 +138,8 @@ module Escalated
             in_reply_to: envelope.in_reply_to,
             references: parse_references(headers['References']),
             headers: headers,
-            attachments: []
+            attachments: [],
+            authentication: authentication(raw_headers)
           )
 
           # Mark the message as seen after successful fetch
@@ -148,6 +149,21 @@ module Escalated
         rescue StandardError => e
           Rails.logger.error("[Escalated::ImapAdapter] Failed to fetch message #{uid}: #{e.message}")
           nil
+        end
+
+        # Sender authentication from the topmost Authentication-Results
+        # header, the one the mailbox's own server added on delivery. Headers
+        # below it arrived with the message and could have been written by
+        # the sender. It counts only once its authserv-id is trusted (see
+        # SenderAuthentication.evaluate).
+        def authentication(raw_headers)
+          ordered = raw_headers.to_s.split(/\r?\n(?![ \t])/).filter_map do |field|
+            name, value = field.split(':', 2)
+            next if value.nil?
+
+            [name, value.gsub(/\r?\n[ \t]+/, ' ').strip]
+          end
+          SenderAuthentication.from_ordered_headers(ordered)
         end
 
         def parse_raw_headers(raw_headers)

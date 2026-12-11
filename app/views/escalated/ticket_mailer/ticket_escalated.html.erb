@@ -1,1 +1,4 @@
-<p><%= @ticket.reference %></p>
+<%= render 'escalated/ticket_mailer/reply_marker' %><p><%= @ticket.reference %></p>
+<% if @agent_reply_hint -%>
+<p><%= @ticket.description %></p>
+<% end -%>

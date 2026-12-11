@@ -31,8 +31,23 @@ module Escalated
             in_reply_to: headers['In-Reply-To'],
             references: parse_references(headers['References']),
             headers: headers,
-            attachments: []
+            attachments: [],
+            authentication: authentication(params['Headers'])
           )
+        end
+
+        # Sender authentication from the first Authentication-Results header
+        # in Postmark's Headers array, which lists the message's headers top
+        # first. Only that one is read: it is the one the receiving server
+        # added, and later ones arrived with the message. It counts only once
+        # its authserv-id is trusted (see SenderAuthentication.evaluate).
+        def authentication(raw_headers)
+          ordered = Array(raw_headers).filter_map do |header|
+            next unless header.respond_to?(:key?) && header.key?('Name') && header.key?('Value')
+
+            [header['Name'].to_s, header['Value'].to_s]
+          end
+          SenderAuthentication.from_ordered_headers(ordered)
         end
 
         # Verify the Postmark inbound webhook.

@@ -283,7 +283,7 @@ module Escalated
             guest_token = SecureRandom.hex(32)
 
             attrs = {
-              guest_name: message.from_name || message.from_email,
+              guest_name: message.from_name.presence || message.from_email,
               guest_email: message.from_email,
               guest_token: guest_token,
               subject: subject,

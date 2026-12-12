@@ -61,6 +61,13 @@ module Escalated
         raise ProviderError, "The provider did not answer within #{Settings.timeout} seconds."
       rescue URI::InvalidURIError, SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError => e
         raise ProviderError, clean(connection, "Could not connect to the provider: #{e.message}")
+      rescue ProviderError
+        raise
+      rescue StandardError => e
+        # A malformed answer (Net::HTTPBadResponse, a broken gzip body) or a
+        # header Net::HTTP refuses: report it like a connection failure
+        # rather than letting it reach the browser as a 500.
+        raise ProviderError, clean(connection, "Could not connect to the provider: #{e.class.name.demodulize}")
       end
 
       # The provider's own error text, or a plain description of the status.

@@ -126,7 +126,7 @@ module Escalated
 
       # Untrusted text cannot open or close the blocks that mark it as data.
       def fence(text)
-        text.to_s.gsub(%r{<(/?)\s*(ticket|draft)\b}i, '[\1\2')
+        text.to_s.gsub(%r{<\s*(/?)\s*(ticket|draft)\b}i, '[\1\2')
       end
 
       def system_prompt(task)

@@ -9,7 +9,7 @@ module Escalated
       usernames = extract_mentions(reply.body)
       return [] if usernames.empty?
 
-      users = find_users(usernames)
+      users = find_users(usernames).select { |user| may_be_mentioned?(user, reply.ticket) }
       mentions = create_mentions(reply, users)
       notify_mentioned_users(reply, mentions)
       mentions
@@ -67,12 +67,22 @@ module Escalated
         user = if user_model.column_names.include?('username')
                  user_model.find_by(username: username)
                else
-                 user_model.find_by(email: "#{username}@%") || user_model.where('email LIKE ?', "#{username}@%").first
+                 user_model.where('email LIKE ?', "#{Escalated::Ticket.sanitize_sql_like(username)}@%").first
                end
         users << user if user
       end
 
       users.uniq
+    end
+
+    # Only staff who can see the ticket are mentioned: the notification names
+    # the ticket and who mentioned them.
+    def may_be_mentioned?(user, ticket)
+      return false unless ticket
+
+      staff = (user.respond_to?(:escalated_agent?) && user.escalated_agent?) ||
+              (user.respond_to?(:escalated_admin?) && user.escalated_admin?)
+      staff && Escalated::TicketAccess.allowed?(user, ticket) && Escalated::TicketPolicy.new(user, ticket).show?
     end
 
     def create_mentions(reply, users)

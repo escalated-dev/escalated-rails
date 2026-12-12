@@ -2,6 +2,10 @@
 
 require 'json'
 require 'base64'
+require 'digest'
+require 'net/http'
+require 'openssl'
+require 'uri'
 
 module Escalated
   module Mail
@@ -68,24 +72,106 @@ module Escalated
             return false
           end
 
-          # Validate SigningCertURL is from a legitimate AWS SNS endpoint
-          signing_cert_url = body['SigningCertURL'] || body['SigningCertUrl']
-          if signing_cert_url.present?
-            begin
-              uri = URI.parse(signing_cert_url)
-              unless uri.scheme == 'https' && uri.host.match?(/\Asns\.[a-z0-9-]+\.amazonaws\.com\z/)
-                Rails.logger.warn("[Escalated::SesAdapter] Invalid SigningCertURL: #{signing_cert_url}")
-                return false
-              end
-            rescue URI::InvalidURIError
-              return false
-            end
+          # The topic ARN is not a secret, and agent replies by email trust
+          # the SES receipt verdicts in the notification, so the signature
+          # must check out against Amazon's signing certificate.
+          unless valid_signature?(body)
+            Rails.logger.warn('[Escalated::SesAdapter] SNS signature verification failed')
+            return false
           end
 
           true
         end
 
+        # The fields SNS signs, in order, per message type. Subject is signed
+        # only when the notification has one.
+        SIGNED_FIELDS = {
+          'Notification' => %w[Message MessageId Subject Timestamp TopicArn Type],
+          'SubscriptionConfirmation' => %w[Message MessageId SubscribeURL Timestamp Token TopicArn Type],
+          'UnsubscribeConfirmation' => %w[Message MessageId SubscribeURL Timestamp Token TopicArn Type]
+        }.freeze
+        SIGNATURE_DIGESTS = { '1' => 'SHA1', '2' => 'SHA256' }.freeze
+        CERT_CACHE_TTL = 1.hour
+
         private
+
+        def valid_signature?(body)
+          cert_url = body['SigningCertURL'] || body['SigningCertUrl']
+          unless cert_url.is_a?(String) && valid_cert_url?(cert_url)
+            Rails.logger.warn("[Escalated::SesAdapter] Missing or invalid SigningCertURL: #{cert_url.inspect}")
+            return false
+          end
+
+          digest = SIGNATURE_DIGESTS[body['SignatureVersion'].to_s]
+          return false unless digest
+
+          signature = begin
+            Base64.strict_decode64(body['Signature'].to_s)
+          rescue ArgumentError
+            nil
+          end
+          return false if signature.blank?
+
+          string_to_sign = sns_string_to_sign(body)
+          return false unless string_to_sign
+
+          certificate = signing_certificate(cert_url)
+          return false unless certificate
+
+          certificate.public_key.verify(OpenSSL::Digest.new(digest), signature, string_to_sign)
+        rescue OpenSSL::OpenSSLError
+          false
+        end
+
+        def sns_string_to_sign(body)
+          fields = SIGNED_FIELDS[body['Type']]
+          return nil unless fields
+
+          fields.each_with_object(+'') do |field, out|
+            value = body[field]
+            if value.nil?
+              next if field == 'Subject'
+
+              return nil
+            end
+            out << "#{field}\n#{value}\n"
+          end
+        end
+
+        # Amazon's signing certificate, fetched without following redirects
+        # and cached by URL.
+        def signing_certificate(url)
+          cache_key = "escalated:sns-cert:#{Digest::SHA256.hexdigest(url)}"
+          pem = Rails.cache.read(cache_key)
+          if pem.nil?
+            uri = URI.parse(url)
+            http = Net::HTTP.new(uri.host, uri.port)
+            http.use_ssl = true
+            http.open_timeout = 5
+            http.read_timeout = 10
+            response = http.request(Net::HTTP::Get.new(uri))
+            unless response.code.to_i == 200
+              Rails.logger.warn("[Escalated::SesAdapter] SNS signing certificate answered HTTP #{response.code}")
+              return nil
+            end
+            pem = response.body.to_s
+          end
+          certificate = OpenSSL::X509::Certificate.new(pem)
+          Rails.cache.write(cache_key, pem, expires_in: CERT_CACHE_TTL)
+          certificate
+        rescue OpenSSL::X509::CertificateError
+          Rails.logger.warn('[Escalated::SesAdapter] SNS signing certificate is not a PEM certificate')
+          nil
+        rescue StandardError => e
+          Rails.logger.warn("[Escalated::SesAdapter] Could not fetch the SNS signing certificate: #{e.class}")
+          nil
+        end
+
+        def valid_cert_url?(url)
+          valid_sns_url?(url) && URI.parse(url).path.to_s.end_with?('.pem')
+        rescue URI::InvalidURIError
+          false
+        end
 
         def parse_sns_body(request)
           raw_body = request.raw_post
@@ -116,7 +202,9 @@ module Escalated
           return false if url.blank?
 
           uri = URI.parse(url)
-          uri.scheme == 'https' && uri.host.match?(/\Asns\.[a-z0-9-]+\.amazonaws\.com\z/)
+          # https on the default port, no userinfo, and an SNS host.
+          uri.scheme == 'https' && uri.userinfo.nil? && !url.match?(%r{\Ahttps://[^/?#]*:\d}) &&
+            uri.host.to_s.match?(/\Asns\.[a-z0-9-]+\.amazonaws\.com\z/)
         rescue URI::InvalidURIError
           false
         end

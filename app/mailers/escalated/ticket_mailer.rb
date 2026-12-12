@@ -68,6 +68,9 @@ module Escalated
     end
 
     def reply_received(ticket, reply)
+      # Internal notes are never emailed to anyone.
+      return if reply.respond_to?(:is_internal) && reply.is_internal
+
       @ticket = ticket
       @reply = reply
       load_branding

@@ -19,6 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - While agent replies are on, the SLA breach and escalation notifications are sent as one message per recipient instead of one message to all of them, so each staff member gets their own Reply-To. Notifications start with a "Reply above this line" marker while agent replies or requester stripping are on. With both off, outgoing mail is unchanged.
 - `Escalated::InboundEmail` statuses gain `rejected` and `ignored` (the column is a string, so there is no migration).
 
+### Fixed
+- Inbound email from a sender with no display name: a From of `<bob@example.com>` was stored with its angle brackets as the sender's address (so a known user got a guest ticket), and `"" <bob@example.com>` gave the guest an empty name. The Mailgun, SES and Postmark adapters now read the bare address and no name, and the guest is named by their address.
+
 ## [0.7.15] - 2026-11-25
 ### Security
 - **The staff API now checks each token's abilities and its owner.** Before, any valid token could call every staff endpoint, including deleting tickets, whatever abilities it was given and whoever owned it. Now, as in escalated-laravel, abilities are `agent`, `admin` and `*` and are not hierarchical: staff endpoints need an `agent` or `*` token whose owner is still an agent or admin, and `DELETE /tickets/:reference` needs an `admin` or `*` token whose owner is still an admin. Refusals answer 403 with `Insufficient permissions.` or `User no longer has agent access.`. `GET /auth/me`, `PATCH /auth/profile` and attachment downloads still accept any valid token, since they only reach the caller's own account or files.

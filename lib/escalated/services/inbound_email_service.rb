@@ -32,6 +32,17 @@ module Escalated
             return nil
           end
 
+          # A provider redelivering a message gets the record already kept for
+          # it: message_id is unique, so creating a second one would raise and
+          # answer 500 on every retry.
+          if message.message_id.present?
+            existing = Escalated::InboundEmail.find_by(message_id: message.message_id)
+            if existing
+              Rails.logger.info("[Escalated::InboundEmailService] Duplicate message_id: #{message.message_id}")
+              return existing
+            end
+          end
+
           # Create the inbound email record for tracking
           inbound_email = create_inbound_record(message, adapter_name)
 

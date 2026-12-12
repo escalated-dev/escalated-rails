@@ -38,6 +38,18 @@ RSpec.describe Escalated::Services::InboundEmailService do
     Escalated::Mail::MessageIdUtil.build_reply_to(ticket.id, secret, domain)
   end
 
+  describe 'a redelivered message' do
+    it 'returns the existing record instead of raising, and opens one ticket' do
+      msg = message(message_id: '<redelivered@mail.example.net>')
+      first = process(msg)
+
+      expect { process(msg) }.not_to raise_error
+      expect(process(msg).id).to eq(first.id)
+      expect(Escalated::InboundEmail.where(message_id: '<redelivered@mail.example.net>').count).to eq(1)
+      expect(Escalated::Ticket.count).to eq(1)
+    end
+  end
+
   describe 'without an inbound secret' do
     it 'accepts a reply from the requester matched by subject reference' do
       ticket = create(:escalated_ticket, requester: requester)

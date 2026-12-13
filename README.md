@@ -159,6 +159,8 @@
 
 ## Quick start
 
+The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later.
+
 ```bash
 bundle add escalated
 npm install @escalated-dev/escalated

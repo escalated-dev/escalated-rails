@@ -7,7 +7,7 @@ Guests must prove they can read the mailbox before they can do any of these:
 - look up a ticket
 
 This follows escalated-laravel's `docs/guest-access.md`. The shared frontend
-(`@escalated-dev/escalated` 0.12.3 and later) already sends the code step. It
+(`@escalated-dev/escalated` 0.12.14 and later) already sends the code step. It
 asks for a code whenever Guest/Create receives `verification_url` or the
 widget's `/config` says `guest_verification_required: true`.
 

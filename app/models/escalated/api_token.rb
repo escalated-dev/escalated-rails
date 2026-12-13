@@ -26,19 +26,23 @@ module Escalated
       where.not(expires_at: nil).where(expires_at: ..Time.current)
     }
 
-    # Create a new API token for a user.
+    # Create a new API token for a user. `kind` marks what the token is for:
+    # nil for staff API tokens, 'mcp' for tokens that work only on the MCP
+    # endpoint (docs/mcp.md).
     # Returns { token: <ApiToken>, plain_text_token: <String> }
-    def self.create_token(user, name, abilities = ['*'], expires_at = nil)
+    def self.create_token(user, name, abilities = ['*'], expires_at = nil, kind: nil)
       plain_text = SecureRandom.hex(32)
 
-      token = create!(
+      attributes = {
         tokenable_type: user.class.name,
         tokenable_id: user.id,
         name: name,
         token: Digest::SHA256.hexdigest(plain_text),
         abilities: abilities,
         expires_at: expires_at
-      )
+      }
+      attributes[:kind] = kind if kind
+      token = create!(attributes)
 
       { token: token, plain_text_token: plain_text }
     end
@@ -55,6 +59,11 @@ module Escalated
     def has_ability?(ability)
       abilities_list = abilities || []
       abilities_list.include?('*') || abilities_list.include?(ability.to_s)
+    end
+
+    # Whether the token was made on the "Connect an AI assistant" page.
+    def mcp?
+      has_attribute?(:kind) && self[:kind] == Escalated::Mcp::Settings::TOKEN_KIND
     end
 
     # Whether this token has passed its expiration date.

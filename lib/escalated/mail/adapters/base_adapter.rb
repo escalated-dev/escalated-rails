@@ -39,12 +39,13 @@ module Escalated
         end
 
         # Parse an email address string like "John Doe <john@example.com>"
-        # into [name, email] tuple
+        # into [name, email] tuple. With no display name ("john@example.com",
+        # "<john@example.com>", '"" <john@example.com>') the name is nil.
         def parse_email_address(address_string)
           return [nil, nil] if address_string.blank?
 
-          if (match = address_string.match(/\A\s*(.+?)\s*<([^>]+)>\s*\z/))
-            [match[1].strip.gsub(/\A["']|["']\z/, ''), match[2].strip.downcase]
+          if (match = address_string.match(/\A\s*(.*?)\s*<([^>]+)>\s*\z/))
+            [match[1].strip.gsub(/\A["']|["']\z/, '').strip.presence, match[2].strip.downcase]
           else
             [nil, address_string.strip.downcase]
           end

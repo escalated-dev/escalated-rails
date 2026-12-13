@@ -171,7 +171,7 @@ module Escalated
           end
 
           if Escalated.configuration.notification_channels.include?(:email)
-            Escalated::TicketMailer.sla_breach(ticket).deliver_later
+            Escalated::TicketMailer.deliver_sla_breach(ticket)
           end
 
           NotificationService.dispatch(:sla_breached, ticket: ticket, breach_type: breach_type)

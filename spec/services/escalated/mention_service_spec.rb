@@ -72,6 +72,31 @@ RSpec.describe Escalated::MentionService do
       expect(mentions).to be_an(Array)
     end
 
+    it 'mentions only staff who can see the ticket' do
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+      support = create(:escalated_department)
+      sales = create(:escalated_department)
+      author = create(:user, :agent, email: 'author.agent@example.com')
+      colleague = create(:user, :agent, email: 'colleague.agent@example.com')
+      outsider = create(:user, :agent, email: 'outsider.agent@example.com')
+      customer = create(:user, email: 'some.customer@example.com')
+      support.agents << author
+      support.agents << colleague
+      sales.agents << outsider
+      visible = create(:escalated_ticket, department: support)
+
+      note = create(:escalated_reply, ticket: visible, author: author, is_internal: true,
+                                      body: '@colleague.agent @outsider.agent @some.customer')
+
+      expect(Escalated::Mention.where(reply: note).pluck(:user_id)).to contain_exactly(colleague.id)
+      expect(Escalated::AgentNotification.where(user_id: [outsider.id, customer.id])).not_to exist
+    end
+
+    it 'treats an underscore in a mention literally, not as a wildcard' do
+      create(:user, :agent, email: 'abc@example.com')
+      expect(service.send(:find_users, ['a_c'])).to be_empty
+    end
+
     it 'creates activity records for notifications' do
       service.process_mentions(reply)
       # Verify activity was created if user was found

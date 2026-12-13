@@ -111,6 +111,12 @@ module Escalated
       # These are mounted directly on the host app (not inside the engine mount)
       # so they can use ActionController::API without CSRF.
       app.routes.append do
+        # The MCP server (docs/mcp.md): drawn whether or not the staff API is
+        # on; it answers 404 until an admin turns MCP on.
+        scope Escalated.configuration.api_prefix, module: 'escalated/api', as: 'escalated_api' do
+          match 'mcp', to: 'mcp#handle', via: %i[get post delete], as: :mcp
+        end
+
         if Escalated.configuration.api_enabled
           scope Escalated.configuration.api_prefix, module: 'escalated/api/v1', as: 'escalated_api_v1' do
             post 'auth/validate', to: 'auth#validate'

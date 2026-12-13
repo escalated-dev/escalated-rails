@@ -60,10 +60,34 @@ poll_imap:
 ### Features
 
 - Thread detection via the signed Reply-To address when `email_inbound_secret` is set; without a secret, via our `In-Reply-To` / `References` Message-IDs and the subject reference
-- Replies accepted only from the ticket's requester (the guest email or the requester's email, case-insensitive) and posted as that requester. Staff identity is never taken from the `From` header, so agents reply in the app. Any other sender gets a new ticket of their own
+- Replies accepted only from the ticket's requester (the guest email or the requester's email, case-insensitive) and posted as that requester. Staff identity is never taken from the `From` header. Any other sender gets a new ticket of their own
+- Agent reply by email, off by default: staff answer from their mailbox through a Reply-To signed for them (see [agent-email-replies.md](agent-email-replies.md))
 - Guest tickets for unknown senders with auto-derived display names
-- Auto-reopen resolved/closed tickets when the requester replies by email
+- Resolved or closed tickets reopen when the requester replies by email (`reopen_on_reply`, below)
 - Duplicate detection via `Message-ID` headers
 - Attachment handling with configurable size and count limits
 - Audit logging of every inbound email
 - All settings configurable from admin panel with env fallback
+
+### Reopening and quoted history
+
+What an emailed reply does to a resolved or closed ticket is set separately
+for requester and agent replies, in config or on the Settings page (a saved
+value wins):
+
+```ruby
+config.reopen_on_reply = { requester: "always", agent: "never" } # the defaults
+config.strip_quoted_requester_replies = false # the default
+```
+
+| Value | Resolved ticket | Closed ticket |
+|---|---|---|
+| `always` | reopens | reopens |
+| `resolved_only` | reopens | stays closed |
+| `never` | stays resolved | stays closed |
+
+`ESCALATED_REOPEN_ON_REQUESTER_REPLY`, `ESCALATED_REOPEN_ON_AGENT_REPLY` and
+`ESCALATED_STRIP_QUOTED_REQUESTER_REPLIES` set the config defaults. With
+`strip_quoted_requester_replies` on, a requester's emailed reply is saved
+without the quoted history below it; the rules are in
+[agent-email-replies.md](agent-email-replies.md#quoted-history).

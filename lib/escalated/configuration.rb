@@ -13,6 +13,27 @@ module Escalated
 
     FALSE_VALUES = %w[0 false no off].freeze
 
+    # Agent reply by email (docs/agent-email-replies.md). Keys the host
+    # leaves out of config.agent_replies keep these values.
+    AGENT_REPLIES_DEFAULTS = {
+      enabled: false,
+      # DMARC must pass, or SPF and DKIM must both pass aligned with the
+      # From domain.
+      require_authentication: true,
+      # Sender domains allowed to reply, e.g. ['example.com']. Empty: any.
+      allowed_domains: [],
+      # Email the staff member (at their stored address) when their reply is
+      # rejected. At most three notices per person per hour.
+      notify_on_rejection: true,
+      # Authentication-Results authserv-ids to trust (Postmark, Mailgun, IMAP).
+      # Empty: those adapters' agent replies fail sender authentication.
+      trusted_authserv_ids: []
+    }.freeze
+
+    # What an emailed reply does to a resolved or closed ticket: 'always',
+    # 'resolved_only' or 'never'.
+    REOPEN_ON_REPLY_DEFAULTS = { requester: 'always', agent: 'never' }.freeze
+
     attr_accessor :mode,
                   # Seconds the agent panel's inbox counts are cached per agent (0 = off)
                   :agent_inbox_cache_seconds,
@@ -86,6 +107,16 @@ module Escalated
                   :imap_username,
                   :imap_password,
                   :imap_mailbox,
+                  # Agent reply by email: { enabled:, require_authentication:,
+                  # allowed_domains:, notify_on_rejection:, trusted_authserv_ids: }
+                  # (see AGENT_REPLIES_DEFAULTS). Each can also be changed on
+                  # Admin > Settings; a saved setting wins over this config.
+                  :agent_replies,
+                  # { requester:, agent: }, each 'always', 'resolved_only' or 'never'.
+                  :reopen_on_reply,
+                  # Cut quoted history from a requester's emailed reply. An
+                  # agent's emailed reply is always cut.
+                  :strip_quoted_requester_replies,
                   # UI settings
                   :ui_enabled,
                   # Embedding the admin in the host's own admin panel (optional,
@@ -151,6 +182,12 @@ module Escalated
                   :api_token_refresher,
                   :api_profile_updater,
                   :api_logout,
+                  # The MCP server (docs/mcp.md): fallbacks for the mcp_* admin
+                  # settings ({ enabled:, allow_customer_replies:,
+                  # allow_ticket_updates: }) plus allowed_origins:, the browser
+                  # origins besides this app's that may call the endpoint.
+                  # ESCALATED_MCP_ENABLED.
+                  :mcp,
                   # Install-level access switches (ADR 2026-10-29): a hash of
                   # roles_permissions / two_factor / sso booleans. Unset keys fall
                   # back to ESCALATED_ROLES_PERMISSIONS / _TWO_FACTOR / _SSO, else off.
@@ -162,7 +199,12 @@ module Escalated
                   # Single sign-on, used while access[:sso] is on: { sp_entity_id:,
                   # allow_idp_initiated:, jwt_audience:, clock_skew:, create_users:,
                   # sync_roles:, redirect_to:, sign_in: } (ESCALATED_SSO_* env fallbacks).
-                  :sso
+                  :sso,
+                  # AI assist fallbacks (docs/ai-assist.md): a hash of the ai_* admin
+                  # settings without the prefix (enabled:, max_output_tokens:, ...)
+                  # plus the config-only timeout: and max_context_characters:. A value
+                  # an admin saves wins. ESCALATED_AI_ENABLED / ESCALATED_AI_TIMEOUT.
+                  :ai
 
     def initialize
       @mode = :self_hosted
@@ -233,6 +275,8 @@ module Escalated
       @imap_password = nil
       @imap_mailbox = 'INBOX'
 
+      assign_reply_defaults
+
       # UI defaults
       @ui_enabled = true
       # Off: the standalone admin at /{route_prefix}/admin. ESCALATED_EMBED,
@@ -245,6 +289,7 @@ module Escalated
       @api_rate_limit = 60
       @api_token_expiry_days = nil
       @api_prefix = 'support/api/v1'
+      @mcp = {}
 
       # Per-client-IP limits on the unauthenticated guest endpoints (widget and
       # guest-form ticket submission, guest replies). Over the limit: 429 with
@@ -310,6 +355,7 @@ module Escalated
       @access = {}
       @two_factor = {}
       @sso = {}
+      @ai = {}
     end
 
     def self_hosted?
@@ -342,6 +388,16 @@ module Escalated
 
     def newsletter_tracking_enabled?
       @newsletter_tracking_enabled != false
+    end
+
+    # agent_replies with any key the host left out filled from the defaults.
+    def agent_replies_settings
+      AGENT_REPLIES_DEFAULTS.merge((agent_replies || {}).to_h.symbolize_keys)
+    end
+
+    # reopen_on_reply with any key the host left out filled from the defaults.
+    def reopen_on_reply_settings
+      REOPEN_ON_REPLY_DEFAULTS.merge((reopen_on_reply || {}).to_h.symbolize_keys)
     end
 
     # guest_rate_limit with any key the host left out filled from the defaults.
@@ -408,6 +464,24 @@ module Escalated
     end
 
     private
+
+    # Agent reply by email, off by default. ESCALATED_AGENT_EMAIL_REPLIES,
+    # ESCALATED_AGENT_EMAIL_REPLIES_REQUIRE_AUTH and
+    # ESCALATED_AGENT_EMAIL_REPLIES_TRUSTED_AUTHSERV_IDS (comma-separated)
+    # set the defaults, as do the reopen and quote-stripping variables.
+    def assign_reply_defaults
+      @agent_replies = {
+        enabled: env_flag('ESCALATED_AGENT_EMAIL_REPLIES', default: false),
+        require_authentication: env_flag('ESCALATED_AGENT_EMAIL_REPLIES_REQUIRE_AUTH', default: true),
+        trusted_authserv_ids: ENV.fetch('ESCALATED_AGENT_EMAIL_REPLIES_TRUSTED_AUTHSERV_IDS', '')
+                                 .split(',').map(&:strip).reject(&:empty?)
+      }
+      @reopen_on_reply = {
+        requester: ENV.fetch('ESCALATED_REOPEN_ON_REQUESTER_REPLY', 'always'),
+        agent: ENV.fetch('ESCALATED_REOPEN_ON_AGENT_REPLY', 'never')
+      }
+      @strip_quoted_requester_replies = env_flag('ESCALATED_STRIP_QUOTED_REQUESTER_REPLIES', default: false)
+    end
 
     def env_flag(name, default:)
       value = ENV.fetch(name, '').strip.downcase

@@ -88,7 +88,8 @@ module Escalated
           customActions: custom_actions_for(@ticket),
           statuses: Escalated::Ticket.statuses.keys,
           priorities: Escalated::Ticket.priorities.keys,
-          queue: inbox.queue_prop(queue),
+          # AI assist (docs/ai-assist.md): nil while it is off.
+          queue: inbox.queue_prop(queue), ai: Escalated::Ai::Settings.page_prop,
           **inbox.inbox_prop(queue)
         }
       end

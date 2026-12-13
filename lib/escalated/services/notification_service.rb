@@ -151,8 +151,7 @@ module Escalated
 
           reply = payload[:reply]
           actor = payload[:agent]
-
-          # Internal notes are not emailed to anyone, followers included.
+          # Internal notes are never emailed to anyone.
           return if event == :reply_added && reply.respond_to?(:is_internal) && reply.is_internal
 
           Array(ticket.followers).uniq.each do |follower|

@@ -5,7 +5,14 @@ module Escalated
     class InboundMessage
       attr_accessor :from_email, :from_name, :to_email, :subject,
                     :body_text, :body_html, :message_id, :in_reply_to,
-                    :references, :headers, :attachments
+                    :references, :headers, :attachments,
+                    # Sender-authentication results from the receiving
+                    # server, shaped as Escalated::Mail::SenderAuthentication
+                    # describes (spf, dkim, dmarc, ...), or nil when the
+                    # adapter has none.
+                    :authentication
+
+      RECIPIENT_HEADERS = %w[to delivered-to x-original-to].freeze
 
       def initialize(**attrs)
         @from_email = attrs[:from_email]
@@ -19,6 +26,44 @@ module Escalated
         @references = attrs[:references] || []
         @headers = attrs[:headers] || {}
         @attachments = attrs[:attachments] || []
+        @authentication = attrs[:authentication]
+      end
+
+      # Every address this message was delivered to, as far as we can tell:
+      # the adapter's recipient, then the To, Delivered-To and X-Original-To
+      # headers, in that order, without duplicates (compared ignoring case;
+      # the first spelling is kept, since a user id in the address may be
+      # case-sensitive).
+      def recipient_addresses
+        values = [to_email]
+        (headers || {}).each do |name, value|
+          values.concat(Array(value)) if RECIPIENT_HEADERS.include?(name.to_s.downcase)
+        end
+
+        values.each_with_object({}) do |value, found|
+          value.to_s.scan(/[^\s<>,;:"'()]+@[^\s<>,;:"'()]+/) { |address| found[address.downcase] ||= address }
+        end.values
+      end
+
+      # The domain of the From address, lower-cased.
+      def from_domain
+        email = from_email.to_s
+        at = email.rindex('@')
+        at ? email[(at + 1)..].strip.downcase : ''
+      end
+
+      # Whether the message says it was sent automatically: an
+      # out-of-office or other auto-reply (Auto-Submitted other than "no";
+      # Precedence bulk, junk or auto_reply; X-Autoreply; X-Autorespond).
+      # "Precedence: list" alone does not count.
+      def auto_reply?
+        values = (headers || {}).to_h { |name, value| [name.to_s.downcase, Array(value).join(' ').strip.downcase] }
+
+        auto_submitted = values['auto-submitted'].to_s.split(';').first.to_s.strip
+        return true if !auto_submitted.empty? && auto_submitted != 'no'
+        return true if %w[bulk junk auto_reply].include?(values['precedence'].to_s)
+
+        values['x-autoreply'].present? || values['x-autorespond'].present?
       end
 
       # Extract ticket reference from subject line (e.g., "Re: [ESC-2602-ABC123] Original subject")

@@ -161,6 +161,14 @@ RSpec.describe 'Private attachments', type: :request do
       get url, headers: { 'Authorization' => 'Bearer not-a-token' }
       expect(response).to have_http_status(:unauthorized)
     end
+
+    it 'refuses an MCP token' do
+      token = Escalated::ApiToken.create_token(agent, 'MCP: test', ['agent'], nil,
+                                               kind: Escalated::Mcp::Settings::TOKEN_KIND)
+      get link(on_note), headers: { 'Authorization' => "Bearer #{token[:plain_text_token]}" }
+
+      expect(response).to have_http_status(:forbidden)
+    end
   end
 
   describe 'guests' do

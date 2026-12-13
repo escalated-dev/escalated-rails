@@ -11,6 +11,20 @@
         "mount": true
       },
       {
+        "name": "escalated_api_mcp",
+        "verb": "GET|POST|DELETE",
+        "path": "/support/api/v1/mcp(.:format)",
+        "endpoint": "escalated/api/mcp#handle",
+        "defaults": {},
+        "before": [
+          "guard_mcp_endpoint!",
+          "authenticate_api_token!",
+          "enforce_rate_limit!",
+          "enforce_route_permissions! if:proc"
+        ],
+        "mount": false
+      },
+      {
         "name": "escalated_api_v1_auth_validate",
         "verb": "POST",
         "path": "/support/api/v1/auth/validate(.:format)",
@@ -889,6 +903,51 @@
         ]
       },
       {
+        "name": "agent_mcp",
+        "verb": "GET",
+        "path": "/agent/ai-assistants(.:format)",
+        "endpoint": "escalated/agent/mcp_connections#index",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_agent!",
+          "require_mcp!"
+        ]
+      },
+      {
+        "name": "agent_mcp_tokens",
+        "verb": "POST",
+        "path": "/agent/ai-assistants/tokens(.:format)",
+        "endpoint": "escalated/agent/mcp_connections#create",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_agent!",
+          "require_mcp!"
+        ]
+      },
+      {
+        "name": "agent_mcp_token",
+        "verb": "DELETE",
+        "path": "/agent/ai-assistants/tokens/:id(.:format)",
+        "endpoint": "escalated/agent/mcp_connections#destroy",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_agent!",
+          "require_mcp!"
+        ]
+      },
+      {
         "name": "agent_ticket_read",
         "verb": "POST",
         "path": "/agent/tickets/:id/read(.:format)",
@@ -916,6 +975,48 @@
           "set_inertia_shared_data if:proc",
           "require_agent!",
           "set_ticket"
+        ]
+      },
+      {
+        "name": "agent_ticket_ai_suggest_reply",
+        "verb": "POST",
+        "path": "/agent/tickets/:id/ai/suggest-reply(.:format)",
+        "endpoint": "escalated/agent/ai_assist#suggest_reply",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_agent!"
+        ]
+      },
+      {
+        "name": "agent_ticket_ai_summarize",
+        "verb": "POST",
+        "path": "/agent/tickets/:id/ai/summarize(.:format)",
+        "endpoint": "escalated/agent/ai_assist#summarize",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_agent!"
+        ]
+      },
+      {
+        "name": "agent_ai_rewrite",
+        "verb": "POST",
+        "path": "/agent/ai/rewrite(.:format)",
+        "endpoint": "escalated/agent/ai_assist#rewrite",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_agent!"
         ]
       },
       {
@@ -4633,6 +4734,146 @@
         ]
       },
       {
+        "name": "admin_settings_mcp",
+        "verb": "GET",
+        "path": "/admin/settings/mcp(.:format)",
+        "endpoint": "escalated/admin/mcp_settings#show",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_admin!"
+        ]
+      },
+      {
+        "name": "admin_settings_update_mcp",
+        "verb": "POST",
+        "path": "/admin/settings/mcp(.:format)",
+        "endpoint": "escalated/admin/mcp_settings#update",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_admin!"
+        ]
+      },
+      {
+        "name": "admin_settings_ai",
+        "verb": "GET",
+        "path": "/admin/settings/ai(.:format)",
+        "endpoint": "escalated/admin/ai_assist_settings#index",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_admin!"
+        ]
+      },
+      {
+        "name": "admin_settings_update_ai",
+        "verb": "POST",
+        "path": "/admin/settings/ai(.:format)",
+        "endpoint": "escalated/admin/ai_assist_settings#update",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_admin!"
+        ]
+      },
+      {
+        "name": "admin_settings_ai_usage",
+        "verb": "GET",
+        "path": "/admin/settings/ai/usage(.:format)",
+        "endpoint": "escalated/admin/ai_assist_settings#usage",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_admin!"
+        ]
+      },
+      {
+        "name": "admin_settings_ai_test",
+        "verb": "POST",
+        "path": "/admin/settings/ai/test(.:format)",
+        "endpoint": "escalated/admin/ai_assist_settings#test",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_admin!"
+        ]
+      },
+      {
+        "name": "admin_settings_ai_models",
+        "verb": "POST",
+        "path": "/admin/settings/ai/models(.:format)",
+        "endpoint": "escalated/admin/ai_assist_settings#models",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_admin!"
+        ]
+      },
+      {
+        "name": "admin_settings_ai_connections",
+        "verb": "POST",
+        "path": "/admin/settings/ai/connections(.:format)",
+        "endpoint": "escalated/admin/ai_assist_settings#store_connection",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_admin!"
+        ]
+      },
+      {
+        "name": "admin_settings_ai_connection",
+        "verb": "PUT|PATCH",
+        "path": "/admin/settings/ai/connections/:id(.:format)",
+        "endpoint": "escalated/admin/ai_assist_settings#update_connection",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_admin!"
+        ]
+      },
+      {
+        "name": "admin",
+        "verb": "DELETE",
+        "path": "/admin/settings/ai/connections/:id(.:format)",
+        "endpoint": "escalated/admin/ai_assist_settings#destroy_connection",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_admin!"
+        ]
+      },
+      {
         "name": "admin_settings_data_retention",
         "verb": "GET",
         "path": "/admin/settings/data-retention(.:format)",
@@ -5843,6 +6084,20 @@
         "defaults": {},
         "before": [],
         "mount": true
+      },
+      {
+        "name": "escalated_api_mcp",
+        "verb": "GET|POST|DELETE",
+        "path": "/support/api/v1/mcp(.:format)",
+        "endpoint": "escalated/api/mcp#handle",
+        "defaults": {},
+        "before": [
+          "guard_mcp_endpoint!",
+          "authenticate_api_token!",
+          "enforce_rate_limit!",
+          "enforce_route_permissions! if:proc"
+        ],
+        "mount": false
       },
       {
         "name": "escalated_api_v1_auth_validate",

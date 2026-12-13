@@ -1,0 +1,5 @@
+<p><%= t('escalated.mailer.agent_reply_rejected.intro', reference: @reference, reason: @reason) %></p>
+<p><%= t('escalated.mailer.agent_reply_rejected.next_step') %></p>
+<% if @ticket_url -%>
+<p><a href="<%= @ticket_url %>"><%= t('escalated.mailer.agent_reply_rejected.button') %></a></p>
+<% end -%>

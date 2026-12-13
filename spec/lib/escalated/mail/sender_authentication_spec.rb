@@ -137,6 +137,16 @@ RSpec.describe Escalated::Mail::SenderAuthentication do
         .to all(include(dmarc: 'fail', authserv_id: 'mx.receiver.test'))
     end
 
+    it 'reports missing SES verdicts independently of the header trust list' do
+      message = { 'mail' => { 'source' => 'dana@example.com' }, 'receipt' => {} }
+      parsed = Escalated::Mail::Adapters::SesAdapter.new.parse_request(
+        json_request('Type' => 'Notification', 'Message' => message.to_json)
+      )
+
+      expect(described_class.evaluate(parsed.authentication, 'example.com', ['mx.example.com']))
+        .to eq(described_class::RESULT_NOT_CONFIGURED)
+    end
+
     it 'reads SES verdicts from a notification and ignores headers inside the message' do
       message = {
         'mail' => {

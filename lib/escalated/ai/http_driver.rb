@@ -14,6 +14,7 @@ module Escalated
     # key is never sent on to another host.
     class HttpDriver
       CONNECT_TIMEOUT = 10
+      MAX_RESPONSE_BYTES = 8 * 1024 * 1024
       TEMPERATURE_MEMORY = 1.day
 
       # What came back from the provider: the status, the raw body and the
@@ -55,8 +56,17 @@ module Escalated
         headers(connection).each { |name, value| request[name] = value }
         request.body = JSON.generate(body) if body
 
-        response = http.request(request)
-        Response.new(response.code.to_i, response.body.to_s, parse_json(response.body))
+        text = String.new(encoding: Encoding::BINARY)
+        response = http.request(request) do |incoming|
+          incoming.read_body do |chunk|
+            if text.bytesize + chunk.bytesize > MAX_RESPONSE_BYTES
+              raise ProviderError, 'The provider response exceeded the size limit.'
+            end
+
+            text << chunk
+          end
+        end
+        Response.new(response.code.to_i, text, parse_json(text))
       rescue Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout
         raise ProviderError, "The provider did not answer within #{Settings.timeout} seconds."
       rescue URI::InvalidURIError, SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError => e

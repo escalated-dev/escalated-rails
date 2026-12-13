@@ -47,6 +47,19 @@ RSpec.describe Escalated::TicketMailer do
     it 'sends to the requester when agent replies' do
       expect(mail.to).to include(user.email)
     end
+
+    it 'sends only to the recipient when one is given' do
+      follower = create(:user, :agent)
+
+      expect(described_class.reply_received(ticket, reply, follower).to).to eq([follower.email])
+    end
+
+    it 'sends nothing for an internal note, with or without a recipient' do
+      note = create(:escalated_reply, :internal, ticket: ticket, author: agent)
+
+      expect(described_class.reply_received(ticket, note).message.to).to be_nil
+      expect(described_class.reply_received(ticket, note, create(:user, :agent)).message.to).to be_nil
+    end
   end
 
   describe '#ticket_assigned' do
@@ -62,6 +75,12 @@ RSpec.describe Escalated::TicketMailer do
     it 'sends to the assignee' do
       expect(mail.to).to include(agent.email)
     end
+
+    it 'sends only to the recipient when one is given' do
+      follower = create(:user, :agent)
+
+      expect(described_class.ticket_assigned(ticket, follower).to).to eq([follower.email])
+    end
   end
 
   describe '#status_changed' do
@@ -69,6 +88,16 @@ RSpec.describe Escalated::TicketMailer do
 
     it 'sets threading headers' do
       expect(mail['In-Reply-To'].to_s).to match(/ticket-#{ticket.id}@/)
+    end
+
+    it 'sends to the requester' do
+      expect(mail.to).to eq([user.email])
+    end
+
+    it 'sends only to the recipient when one is given' do
+      follower = create(:user, :agent)
+
+      expect(described_class.status_changed(ticket, follower).to).to eq([follower.email])
     end
   end
 

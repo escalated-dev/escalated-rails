@@ -30,6 +30,13 @@ RSpec.describe 'Admin AI assist settings', :ai_assist, type: :request do
     session[:inertia_errors] || {}
   end
 
+  it 'declines a provider response above the byte limit' do
+    stub_const('Escalated::Ai::HttpDriver::MAX_RESPONSE_BYTES', 8)
+    stub_provider(json_answer({ data: [] }))
+    expect { Escalated::Ai::OpenAiCompatibleDriver.new.models(admin_connection) }
+      .to raise_error(Escalated::Ai::ProviderError, /size limit/)
+  end
+
   it 'renders the page with every setting at its default and no key' do
     connection = admin_connection
 

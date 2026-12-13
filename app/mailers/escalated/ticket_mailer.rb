@@ -67,7 +67,7 @@ module Escalated
       )
     end
 
-    def reply_received(ticket, reply)
+    def reply_received(ticket, reply, recipient_user = nil)
       # Internal notes are never emailed to anyone.
       return if reply.respond_to?(:is_internal) && reply.is_internal
 
@@ -76,7 +76,7 @@ module Escalated
       load_branding
 
       # Notify the requester if an agent replied, or notify the assignee if the customer replied
-      recipient_user = reply.author == ticket.requester ? ticket.assignee : ticket.requester
+      recipient_user ||= reply.author == ticket.requester ? ticket.assignee : ticket.requester
       recipient = recipient_email(recipient_user, ticket)
 
       return unless recipient
@@ -93,33 +93,35 @@ module Escalated
       )
     end
 
-    def ticket_assigned(ticket)
+    def ticket_assigned(ticket, recipient = ticket.assignee)
       @ticket = ticket
       @assignee = ticket.assignee
       load_branding
 
-      return unless recipient_email(@assignee, ticket)
+      address = recipient_email(recipient, ticket)
+      return unless address
 
       set_threading_headers(ticket)
-      apply_signed_reply_to(ticket, @assignee)
+      apply_signed_reply_to(ticket, recipient)
 
       mail(
-        to: recipient_email(@assignee, ticket),
+        to: address,
         subject: I18n.t('escalated.mailer.assigned', reference: ticket.reference, subject: ticket.subject)
       )
     end
 
-    def status_changed(ticket)
-      return unless recipient_email(ticket.requester, ticket)
+    def status_changed(ticket, recipient = ticket.requester)
+      address = recipient_email(recipient, ticket)
+      return unless address
 
       @ticket = ticket
       load_branding
 
       set_threading_headers(ticket)
-      apply_signed_reply_to(ticket, ticket.requester)
+      apply_signed_reply_to(ticket, recipient)
 
       mail(
-        to: recipient_email(ticket.requester, ticket),
+        to: address,
         subject: I18n.t('escalated.mailer.status_updated', reference: ticket.reference, status: ticket.status.humanize)
       )
     end

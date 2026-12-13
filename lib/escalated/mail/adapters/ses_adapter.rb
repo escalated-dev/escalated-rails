@@ -268,7 +268,8 @@ module Escalated
             header['value'].to_s
           end
 
-          SenderAuthentication.from_ses_receipt(receipt, mail_data['source']&.to_s, dkim_signatures)
+          SenderAuthentication.from_ses_receipt(receipt, mail_data['source']&.to_s, dkim_signatures) ||
+            { source: SenderAuthentication::SOURCE_SES }
         end
 
         def extract_headers(mail_data)

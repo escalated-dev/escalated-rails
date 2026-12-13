@@ -153,7 +153,9 @@ module Escalated
       # names one), or SPF and DKIM both passed with domains aligned to the
       # From domain (equal, or a subdomain of it).
       def evaluate(authentication, from_domain, trusted_authserv_ids = [])
-        unless authentication.is_a?(Hash) && authentication[:source] == SOURCE_SES
+        if authentication.is_a?(Hash) && authentication[:source] == SOURCE_SES
+          return RESULT_NOT_CONFIGURED if authentication.values_at(:spf, :dkim, :dmarc).all?(&:nil?)
+        else
           return RESULT_NOT_CONFIGURED if trusted_authserv_ids.empty?
           return RESULT_FAIL unless authentication.is_a?(Hash) &&
                                     trusted_authserv_ids.include?(authentication[:authserv_id].to_s.downcase)

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Send follower notifications to each eligible follower's own address. Public replies, assignment and status updates no longer send duplicate copies to the requester or assignee.
+
 ## [0.7.16] - 2026-12-12
 
 AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) are off by default. Enable each separately in the admin settings.

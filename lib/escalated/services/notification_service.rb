@@ -154,7 +154,7 @@ module Escalated
           # Internal notes are never emailed to anyone.
           return if event == :reply_added && reply.respond_to?(:is_internal) && reply.is_internal
 
-          ticket.followers.each do |follower|
+          Array(ticket.followers).uniq.each do |follower|
             # Skip the actor (person who performed the action)
             next if actor && follower.id == actor.id
             # Skip the reply author
@@ -166,17 +166,19 @@ module Escalated
 
             next unless Escalated.configuration.notification_channels.include?(:email)
 
+            # Each mail goes to the follower, not to the mailer's default
+            # recipient (the requester or assignee).
             begin
               case event
               when :reply_added
-                Escalated::TicketMailer.reply_received(ticket, reply).deliver_later
+                Escalated::TicketMailer.reply_received(ticket, reply, follower).deliver_later
               when :status_changed
-                Escalated::TicketMailer.status_changed(ticket).deliver_later
+                Escalated::TicketMailer.status_changed(ticket, follower).deliver_later
               when :ticket_assigned
-                Escalated::TicketMailer.ticket_assigned(ticket).deliver_later
+                Escalated::TicketMailer.ticket_assigned(ticket, follower).deliver_later
               when :priority_changed
                 # Priority change notification to followers
-                Escalated::TicketMailer.status_changed(ticket).deliver_later
+                Escalated::TicketMailer.status_changed(ticket, follower).deliver_later
               end
             rescue StandardError => e
               Rails.logger.warn(

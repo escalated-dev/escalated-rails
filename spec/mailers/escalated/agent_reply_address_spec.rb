@@ -84,6 +84,18 @@ RSpec.describe Escalated::TicketMailer do
   context 'with agent replies on' do
     let(:agent_replies) { { enabled: true } }
 
+    it "binds each follower's copy to that follower" do
+      follower = create(:user, :agent)
+      expected = Escalated::Mail::MessageIdUtil.build_agent_reply_to(ticket.id, follower.id, secret, domain)
+      copies = [described_class.reply_received(ticket, agent_reply, follower),
+                described_class.ticket_assigned(ticket, follower), described_class.status_changed(ticket, follower)]
+
+      copies.each do |copy|
+        expect(copy.to).to eq([follower.email])
+        expect(reply_to(copy)).to eq(expected)
+      end
+    end
+
     it 'gives a staff recipient their own Reply-To and everyone else the ticket one' do
       every_notification.each do |name, (mail, recipient)|
         expected = recipient == agent ? agent_address : requester_address

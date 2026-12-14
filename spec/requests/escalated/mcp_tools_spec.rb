@@ -152,6 +152,19 @@ RSpec.describe 'MCP tools', :mcp, type: :request do
   end
 
   describe 'get_ticket' do
+    it 'keeps the opening message before the latest 100 replies' do
+      ticket = create(:escalated_ticket, description: 'Original question')
+      101.times do |i|
+        create(:escalated_reply, ticket: ticket, author: agent, body: "Reply #{i}", is_internal: false)
+      end
+
+      result = data(mcp_tool(token, 'get_ticket', { reference: ticket.reference }))
+
+      expect(result['messages'].first['id']).to be_nil
+      expect(result['messages'].pluck('body')).to eq(['Original question'] + (1..100).map { |i| "Reply #{i}" })
+      expect(result['messages_omitted']).to eq(1)
+    end
+
     it 'reads a ticket with its conversation in order and internal notes marked' do
       ticket = create(:escalated_ticket, subject: 'Cannot log in', requester: nil, guest_name: 'Pat Customer',
                                          guest_email: 'pat@example.com',

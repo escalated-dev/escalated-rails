@@ -42,7 +42,7 @@ module Escalated
                         .to_a.reverse
 
         messages = []
-        if total <= MAX_MESSAGES && ticket.description.to_s.strip != ''
+        if ticket.description.to_s.strip != ''
           messages << {
             id: nil, type: 'message',
             author: { name: ticket.requester_name, role: 'customer' },

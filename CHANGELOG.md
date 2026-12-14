@@ -6,9 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.17] - 2026-12-14
+
+### Added
+
+- Connect a browser extension through agent consent, a single-use PKCE code and a revocable token.
+- Check staff API requests, mail retries, MCP and admin pages against the shared compatibility suite in CI.
+
 ### Fixed
 
 - Send follower notifications to each eligible follower's own address. Public replies, assignment and status updates no longer send duplicate copies to the requester or assignee.
+- Keep the opening message visible in MCP ticket conversations with more than 100 replies and notes.
+- Reserve staff reply addresses even when email replies are disabled. A rejected reply cannot open a new customer ticket.
+- Apply host staff permissions to REST and MCP actions when built-in roles are off.
+
+### Upgrading
+
+- Install and run engine migration 075. Use a shared cache with atomic increments and expiration for extension consent.
+- Use `@escalated-dev/escalated` 0.12.14 or later for the shared admin and agent pages.
+- AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) remain off by default. Enable each separately in admin settings.
+- SES verifies SNS signatures. Staff API and MCP access follow the owner's current role, and attachment downloads reject MCP credentials. Mentions are restricted to staff with ticket access. The follower notification path and mailer both exclude internal notes.
+- Rails keeps its existing mail settings. The shared frontend's `notify_agents_by_email` and `notify_requesters_by_email` switches are used by other ports. Rails workflow `send_notification` writes a log entry.
 
 ## [0.7.16] - 2026-12-12
 

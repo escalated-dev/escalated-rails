@@ -6,6 +6,7 @@ module Escalated
       class TicketsController < BaseController
         before_action :set_ticket,
                       only: %i[show reply status priority assign follow apply_macro custom_action tags destroy]
+        before_action :check_ticket_policy
 
         # GET /api/v1/tickets
         def index
@@ -84,7 +85,7 @@ module Escalated
         def reply
           params.require(:body)
 
-          is_internal = [true, 'true'].include?(params[:is_internal_note])
+          is_internal = internal_note?
 
           reply = Services::TicketService.reply(@ticket, {
                                                   body: params[:body],
@@ -213,6 +214,40 @@ module Escalated
         end
 
         private
+
+        def internal_note?
+          [true, 'true'].include?(params[:is_internal_note])
+        end
+
+        def check_ticket_policy
+          policy = Escalated::TicketPolicy.new(current_user, @ticket)
+          return if ticket_actions.all? { |ability| policy.public_send(ability) }
+
+          render json: { error: 'Forbidden' }, status: :forbidden
+        end
+
+        def ticket_actions
+          case action_name
+          when 'index' then [:index?]
+          when 'create' then [:create?]
+          when 'show', 'follow' then [:show?]
+          when 'reply' then [:show?, internal_note? ? :note? : :reply?]
+          when 'status' then status_actions
+          when 'assign' then %i[show? assign?]
+          when 'priority' then %i[show? update? priority?]
+          when 'tags' then %i[show? tags?]
+          when 'destroy' then %i[show? destroy?]
+          else %i[show? update?]
+          end
+        end
+
+        def status_actions
+          actions = %i[show? update? status?]
+          status = params[:status].to_s
+          actions << :close? if Escalated::Support::RoutePermissions::CLOSING_STATUSES.include?(status)
+          actions << :reopen? if status == 'reopened'
+          actions
+        end
 
         # Deleting a ticket is an admin action (escalated-laravel's staff API
         # puts DELETE /tickets/{ref} behind the admin ability).

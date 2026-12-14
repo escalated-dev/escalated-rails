@@ -139,7 +139,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -154,7 +155,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -169,7 +171,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -184,7 +187,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -199,7 +203,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -214,7 +219,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -229,7 +235,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -244,7 +251,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -258,7 +266,8 @@
           "check_api_enabled!",
           "authenticate_api_token!",
           "enforce_rate_limit!",
-          "enforce_route_permissions! if:proc"
+          "enforce_route_permissions! if:proc",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -272,7 +281,8 @@
           "check_api_enabled!",
           "authenticate_api_token!",
           "enforce_rate_limit!",
-          "enforce_route_permissions! if:proc"
+          "enforce_route_permissions! if:proc",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -287,7 +297,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -302,7 +313,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -6214,7 +6226,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -6229,7 +6242,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -6244,7 +6258,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -6259,7 +6274,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -6274,7 +6290,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -6289,7 +6306,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -6304,7 +6322,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -6319,7 +6338,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -6333,7 +6353,8 @@
           "check_api_enabled!",
           "authenticate_api_token!",
           "enforce_rate_limit!",
-          "enforce_route_permissions! if:proc"
+          "enforce_route_permissions! if:proc",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -6347,7 +6368,8 @@
           "check_api_enabled!",
           "authenticate_api_token!",
           "enforce_rate_limit!",
-          "enforce_route_permissions! if:proc"
+          "enforce_route_permissions! if:proc",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -6362,7 +6384,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },
@@ -6377,7 +6400,8 @@
           "authenticate_api_token!",
           "enforce_rate_limit!",
           "enforce_route_permissions! if:proc",
-          "set_ticket"
+          "set_ticket",
+          "check_ticket_policy"
         ],
         "mount": false
       },

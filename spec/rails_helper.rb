@@ -45,14 +45,6 @@ RSpec.configure do |config|
 
   # Run migrations in memory before the suite
   config.before(:suite) do
-    if defined?(I18n) && I18n.load_path
-      # Keep only English-ish locale files from escalated-locale; some locale YAML files
-      # break Psych on Windows + Ruby 3.4 during Faker-backed factory resolution.
-      I18n.load_path.delete_if do |path|
-        path.include?('escalated-locale') && !File.basename(path).start_with?('en')
-      end
-    end
-
     ActiveRecord::Migration.verbose = false
 
     # An in-memory SQLite database starts empty every run. A server-backed one

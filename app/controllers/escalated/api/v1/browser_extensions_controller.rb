@@ -12,7 +12,8 @@ module Escalated
         def meta
           prefix = [request.script_name, Escalated::Support::EmbedConfig.route_prefix].compact_blank.join('/')
           web = "#{request.base_url}/#{prefix.delete_prefix('/')}".delete_suffix('/')
-          features = %w[tickets.create tickets.macro canned_responses macros auth.revoke]
+          features = %w[tickets.create tickets.macro tickets.updated_since tickets.open_filter
+                        tickets.last_customer_reply_at canned_responses macros auth.revoke]
           features << 'auth.exchange' if Escalated.configuration.ui_enabled?
           data = { api_version: '1.0', backend: 'rails', features: features,
                    connect_url: features.include?('auth.exchange') ? "#{web}/agent/connect-extension" : nil,

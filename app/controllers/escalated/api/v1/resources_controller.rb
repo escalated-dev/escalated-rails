@@ -88,6 +88,7 @@ module Escalated
                 name: m.name,
                 description: m.description,
                 actions: m.actions,
+                order: m.order,
                 is_shared: m.is_shared
               }
             end

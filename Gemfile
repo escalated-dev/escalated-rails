@@ -7,7 +7,7 @@ gemspec
 gem 'escalated-locale',
     git: 'https://github.com/escalated-dev/escalated-locale.git',
     glob: 'packages/rubygems/escalated-locale.gemspec',
-    tag: 'v0.1.8'
+    ref: '613c3dfac6b5c9671492659397c7086d81eaeb17'
 
 # Exercise current JSON releases with the Rails versions resolved by CI.
 # The SQLite, PostgreSQL and MySQL suites cover JSON 3 compatibility.
@@ -28,6 +28,7 @@ group :development, :test do
   gem 'shoulda-matchers'
   gem 'sqlite3'
   gem 'webmock', require: false
+  gem 'webrick', require: false
 
   # Loaded only when ESCALATED_TEST_ADAPTER selects them, so a default `bundle
   # install` still needs no database client libraries present.

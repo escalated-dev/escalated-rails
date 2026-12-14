@@ -11,6 +11,8 @@ module Escalated
           {
             id: token.id,
             name: token.name,
+            kind: token.kind,
+            extension_id: token.extension_id,
             user_name: token.tokenable.respond_to?(:name) ? token.tokenable.name : token.tokenable&.email,
             user_email: token.tokenable&.email,
             abilities: token.abilities,

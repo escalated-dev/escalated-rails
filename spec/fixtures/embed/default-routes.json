@@ -39,6 +39,49 @@
         "mount": false
       },
       {
+        "name": "escalated_api_v1_meta",
+        "verb": "GET",
+        "path": "/support/api/v1/meta(.:format)",
+        "endpoint": "escalated/api/v1/browser_extensions#meta",
+        "defaults": {},
+        "before": [
+          "private_response",
+          "check_api_enabled!",
+          "enforce_route_permissions! if:proc",
+          "ip_quota"
+        ],
+        "mount": false
+      },
+      {
+        "name": "escalated_api_v1_auth_exchange",
+        "verb": "POST",
+        "path": "/support/api/v1/auth/exchange(.:format)",
+        "endpoint": "escalated/api/v1/browser_extensions#exchange",
+        "defaults": {},
+        "before": [
+          "private_response",
+          "check_api_enabled!",
+          "enforce_route_permissions! if:proc",
+          "ip_quota"
+        ],
+        "mount": false
+      },
+      {
+        "name": "escalated_api_v1_auth_revoke",
+        "verb": "POST",
+        "path": "/support/api/v1/auth/revoke(.:format)",
+        "endpoint": "escalated/api/v1/browser_extensions#revoke",
+        "defaults": {},
+        "before": [
+          "private_response",
+          "check_api_enabled!",
+          "authenticate_api_token!",
+          "enforce_rate_limit!",
+          "enforce_route_permissions! if:proc"
+        ],
+        "mount": false
+      },
+      {
         "name": "escalated_api_v1_auth_login",
         "verb": "POST",
         "path": "/support/api/v1/auth/login(.:format)",
@@ -212,6 +255,22 @@
         "name": "apply_macro_escalated_api_v1_ticket",
         "verb": "POST",
         "path": "/support/api/v1/tickets/:reference/apply_macro(.:format)",
+        "endpoint": "escalated/api/v1/tickets#apply_macro",
+        "defaults": {},
+        "before": [
+          "check_api_enabled!",
+          "authenticate_api_token!",
+          "enforce_rate_limit!",
+          "enforce_route_permissions! if:proc",
+          "set_ticket",
+          "check_ticket_policy"
+        ],
+        "mount": false
+      },
+      {
+        "name": "macro_escalated_api_v1_ticket",
+        "verb": "POST",
+        "path": "/support/api/v1/tickets/:reference/macro(.:format)",
         "endpoint": "escalated/api/v1/tickets#apply_macro",
         "defaults": {},
         "before": [
@@ -927,6 +986,84 @@
           "set_inertia_shared_data if:proc",
           "require_agent!",
           "require_mcp!"
+        ]
+      },
+      {
+        "name": "agent_extension_connect",
+        "verb": "GET",
+        "path": "/agent/connect-extension(.:format)",
+        "endpoint": "escalated/agent/browser_extensions#show",
+        "defaults": {},
+        "before": [
+          "protect_page",
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_staff",
+          "validate_consent"
+        ]
+      },
+      {
+        "name": "agent_extension_approve",
+        "verb": "POST",
+        "path": "/agent/connect-extension/approve(.:format)",
+        "endpoint": "escalated/agent/browser_extensions#approve",
+        "defaults": {},
+        "before": [
+          "protect_page",
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_staff",
+          "validate_consent"
+        ]
+      },
+      {
+        "name": "agent_extension_deny",
+        "verb": "POST",
+        "path": "/agent/connect-extension/deny(.:format)",
+        "endpoint": "escalated/agent/browser_extensions#deny",
+        "defaults": {},
+        "before": [
+          "protect_page",
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_staff",
+          "validate_consent"
+        ]
+      },
+      {
+        "name": "agent_extensions",
+        "verb": "GET",
+        "path": "/agent/browser-extensions(.:format)",
+        "endpoint": "escalated/agent/browser_extensions#index",
+        "defaults": {},
+        "before": [
+          "protect_page",
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_staff"
+        ]
+      },
+      {
+        "name": "agent_extension",
+        "verb": "DELETE",
+        "path": "/agent/browser-extensions/:id(.:format)",
+        "endpoint": "escalated/agent/browser_extensions#destroy",
+        "defaults": {},
+        "before": [
+          "protect_page",
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "require_staff"
         ]
       },
       {
@@ -6126,6 +6263,49 @@
         "mount": false
       },
       {
+        "name": "escalated_api_v1_meta",
+        "verb": "GET",
+        "path": "/support/api/v1/meta(.:format)",
+        "endpoint": "escalated/api/v1/browser_extensions#meta",
+        "defaults": {},
+        "before": [
+          "private_response",
+          "check_api_enabled!",
+          "enforce_route_permissions! if:proc",
+          "ip_quota"
+        ],
+        "mount": false
+      },
+      {
+        "name": "escalated_api_v1_auth_exchange",
+        "verb": "POST",
+        "path": "/support/api/v1/auth/exchange(.:format)",
+        "endpoint": "escalated/api/v1/browser_extensions#exchange",
+        "defaults": {},
+        "before": [
+          "private_response",
+          "check_api_enabled!",
+          "enforce_route_permissions! if:proc",
+          "ip_quota"
+        ],
+        "mount": false
+      },
+      {
+        "name": "escalated_api_v1_auth_revoke",
+        "verb": "POST",
+        "path": "/support/api/v1/auth/revoke(.:format)",
+        "endpoint": "escalated/api/v1/browser_extensions#revoke",
+        "defaults": {},
+        "before": [
+          "private_response",
+          "check_api_enabled!",
+          "authenticate_api_token!",
+          "enforce_rate_limit!",
+          "enforce_route_permissions! if:proc"
+        ],
+        "mount": false
+      },
+      {
         "name": "escalated_api_v1_auth_login",
         "verb": "POST",
         "path": "/support/api/v1/auth/login(.:format)",
@@ -6299,6 +6479,22 @@
         "name": "apply_macro_escalated_api_v1_ticket",
         "verb": "POST",
         "path": "/support/api/v1/tickets/:reference/apply_macro(.:format)",
+        "endpoint": "escalated/api/v1/tickets#apply_macro",
+        "defaults": {},
+        "before": [
+          "check_api_enabled!",
+          "authenticate_api_token!",
+          "enforce_rate_limit!",
+          "enforce_route_permissions! if:proc",
+          "set_ticket",
+          "check_ticket_policy"
+        ],
+        "mount": false
+      },
+      {
+        "name": "macro_escalated_api_v1_ticket",
+        "verb": "POST",
+        "path": "/support/api/v1/tickets/:reference/macro(.:format)",
         "endpoint": "escalated/api/v1/tickets#apply_macro",
         "defaults": {},
         "before": [

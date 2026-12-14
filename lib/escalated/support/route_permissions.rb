@@ -58,6 +58,8 @@ module Escalated
         ["#{G}/panel#status", []],
         ["#{G}/notifications#*", []],
         ["#{G}/mcp_connections#*", []],
+        ["#{G}/browser_extensions#*", []],
+        ["#{API}/browser_extensions#*", []],
         ["#{G}/panel\#{mark_read,mark_unread}", VIEW],
         ["#{G}/panel#kb_search", %w[kb.view]],
         # AI assist: any agent who can see the ticket. docs/ai-assist.md

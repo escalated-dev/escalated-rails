@@ -34,9 +34,9 @@ module InertiaPageHelpers
     page_manifest.fetch('props').fetch(component).fetch('props')
   end
 
-  # Fetch +path+ and assert it renders +component+ with every prop the
-  # component declares and none it does not. Returns the page.
-  def expect_screen(path, component)
+  # Enforce the exact prop set. A backend-specific switch explicitly listed
+  # as absent must be optional in the frontend and absent from the response.
+  def expect_screen(path, component, absent: [])
     get path
     expect(response).to have_http_status(:ok)
 
@@ -45,7 +45,9 @@ module InertiaPageHelpers
 
     sent = page['props'].keys - SHARED_PROPS
     declared = declared_props(component)
-    expect(declared - sent).to eq([]), "#{component} never receives: #{(declared - sent).join(', ')}"
+    required = page_manifest.fetch('props').fetch(component).fetch('required')
+    expect(required - sent).to eq([])
+    expect(declared - sent).to match_array(absent)
     expect(sent - declared).to eq([]), "#{component} is sent props it does not declare: #{(sent - declared).join(', ')}"
 
     page

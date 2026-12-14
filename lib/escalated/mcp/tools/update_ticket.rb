@@ -72,6 +72,12 @@ module Escalated
 
           ticket = find_ticket(arguments['reference'], user)
           authorize!(:update?, ticket, user, "You may not change ticket #{ticket.reference}.") if status || priority
+          authorize!(:status?, ticket, user, "You may not change ticket #{ticket.reference}.") if status
+          authorize!(:priority?, ticket, user, "You may not change ticket #{ticket.reference}.") if priority
+          if CLOSING_STATUSES.include?(status)
+            authorize!(:close?, ticket, user, "You may not close ticket #{ticket.reference}.")
+            authorize!(:reopen?, ticket, user, "You may not reopen ticket #{ticket.reference}.") if status == 'reopened'
+          end
           authorize!(:assign?, ticket, user, "You may not assign ticket #{ticket.reference}.") if assign
 
           changes = apply(ticket, user, status, priority, assign)

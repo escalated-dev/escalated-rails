@@ -45,6 +45,32 @@ RSpec.describe 'MCP tools', :mcp, type: :request do
 
   after { Escalated.configuration.access = {} }
 
+  context 'when the host denies closing tickets' do
+    before do
+      restricted = Class.new(Escalated::TicketPolicy) do
+        def close? = false
+      end
+      stub_const('Escalated::TicketPolicy', restricted)
+    end
+
+    it 'honors the host close policy in MCP with roles off' do
+      ticket = create(:escalated_ticket, status: :open)
+      result = mcp_tool(token, 'update_ticket', { reference: ticket.reference, status: 'resolved', assign_to_me: true })
+      expect(result['isError']).to be(true)
+      expect(ticket.reload.status).to eq('open')
+      expect(ticket.assigned_to).to be_nil
+    end
+
+    it 'honors the host close policy in REST with roles off' do
+      ticket = create(:escalated_ticket, status: :open)
+      key = Escalated::ApiToken.create_token(agent, 'policy')
+      headers = { 'Authorization' => "Bearer #{key[:plain_text_token]}" }
+      patch "/support/api/v1/tickets/#{ticket.reference}/status", params: { status: 'resolved' }, headers: headers
+      expect(response).to have_http_status(:forbidden)
+      expect(ticket.reload.status).to eq('open')
+    end
+  end
+
   describe 'tools/list' do
     it 'lists the tools the default settings allow: no customer replies' do
       expect(tool_names).to eq(%w[list_tickets get_ticket search_knowledge_base list_canned_responses

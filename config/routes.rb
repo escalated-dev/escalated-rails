@@ -92,6 +92,13 @@ Escalated::Engine.routes.draw do
       post 'notifications/:id/read', to: 'notifications#read', as: :notification_read
       # Connect an AI assistant (MCP); 404 until an admin turns MCP on (docs/mcp.md).
       get 'ai-assistants', to: 'mcp_connections#index', as: :mcp
+      if Escalated.configuration.api_enabled
+        get 'connect-extension', to: 'browser_extensions#show', as: :extension_connect
+        post 'connect-extension/approve', to: 'browser_extensions#approve', as: :extension_approve
+        post 'connect-extension/deny', to: 'browser_extensions#deny', as: :extension_deny
+        get 'browser-extensions', to: 'browser_extensions#index', as: :extensions
+        delete 'browser-extensions/:id', to: 'browser_extensions#destroy', as: :extension, constraints: { id: /\d+/ }
+      end
       post 'ai-assistants/tokens', to: 'mcp_connections#create', as: :mcp_tokens
       delete 'ai-assistants/tokens/:id', to: 'mcp_connections#destroy', as: :mcp_token
       post 'tickets/:id/read', to: 'panel#mark_read', as: :ticket_read

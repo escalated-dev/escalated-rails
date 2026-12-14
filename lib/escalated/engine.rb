@@ -120,6 +120,9 @@ module Escalated
         if Escalated.configuration.api_enabled
           scope Escalated.configuration.api_prefix, module: 'escalated/api/v1', as: 'escalated_api_v1' do
             post 'auth/validate', to: 'auth#validate'
+            get 'meta', to: 'browser_extensions#meta'
+            post 'auth/exchange', to: 'browser_extensions#exchange'
+            post 'auth/revoke', to: 'browser_extensions#revoke'
             post 'auth/login', to: 'auth#login'
             post 'auth/register', to: 'auth#register'
             post 'auth/logout', to: 'auth#logout'
@@ -136,6 +139,7 @@ module Escalated
                 post :assign
                 post :follow
                 post :apply_macro
+                post 'macro', action: :apply_macro
                 post 'actions/:action_key', action: :custom_action
                 post :tags
               end

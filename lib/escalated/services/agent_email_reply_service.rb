@@ -66,7 +66,9 @@ module Escalated
 
           secret = Escalated.configuration.email_inbound_secret.to_s
           verified = Mail::MessageIdUtil.verify_agent_reply_to(address, secret)
-          return reject_agent_reply(inbound_email, REJECT_INVALID_ADDRESS) unless verified
+          unless verified && Support::InboundEmailSettings.agent_reply_addresses?
+            return reject_agent_reply(inbound_email, REJECT_INVALID_ADDRESS)
+          end
 
           ticket_id, user_id = verified
           agent = find_user_by_id(user_id)

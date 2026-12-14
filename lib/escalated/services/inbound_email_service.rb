@@ -332,14 +332,8 @@ module Escalated
           end
         end
 
-        # The agent Reply-To this message was sent to, if any. Only looked for
-        # while agent replies are on and an inbound secret is set; otherwise
-        # such a message takes today's path. The shape is enough to claim the
-        # message: whether the MAC is valid is decided in AgentEmailReplyService,
-        # so a forged address is rejected rather than opening a ticket.
+        # Reserve old agent addresses even after the host turns off replies.
         def agent_reply_address(message)
-          return nil unless Support::InboundEmailSettings.agent_reply_addresses?
-
           message.recipient_addresses.find { |address| Mail::MessageIdUtil.agent_reply_to?(address) }
         end
 

@@ -124,7 +124,10 @@ RSpec.describe 'Admin settings pages', type: :request do
 
   describe 'EmailSettings' do
     it 'shows no addresses and no default reply address when nothing is set' do
-      page = expect_screen('/support/admin/settings/email', 'Escalated/Admin/Settings/EmailSettings')
+      # The reply-by-email ADR reserves these switches for newly introduced mail.
+      # Existing Rails notifications still follow the host's channel settings.
+      page = expect_screen('/support/admin/settings/email', 'Escalated/Admin/Settings/EmailSettings',
+                           absent: %w[notifyAgentsByEmail notifyRequestersByEmail])
 
       expect(page['props']).to include('addresses' => [], 'defaultReplyAddress' => '')
     end

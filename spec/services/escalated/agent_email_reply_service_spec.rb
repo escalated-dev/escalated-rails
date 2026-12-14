@@ -366,25 +366,27 @@ RSpec.describe Escalated::Services::AgentEmailReplyService do
     expect(rejection_notices).to eq(0)
   end
 
-  it "takes today's path for an agent address while the feature is off" do
+  it 'reserves agent addresses while the feature is off' do
     agent_replies[:enabled] = false
 
     inbound = process(agent_email(agent_address))
 
-    # Exactly as before this feature: an unrecognised address opens a ticket.
-    expect(inbound.status).to eq('processed')
-    expect(Escalated::Ticket.count).to eq(2)
+    expect(inbound.status).to eq('rejected')
+    expect(inbound.error_message).to eq(described_class::REJECT_INVALID_ADDRESS)
+    expect(Escalated::Ticket.count).to eq(1)
     expect(Escalated::Reply.where(ticket_id: ticket.id).count).to eq(0)
   end
 
-  it "takes today's path for an agent address without an inbound secret" do
+  it 'reserves agent addresses without an inbound secret' do
     address = agent_address
     allow(Escalated.configuration).to receive(:email_inbound_secret).and_return(nil)
 
     inbound = process(agent_email(address))
 
-    expect(inbound.status).to eq('processed')
-    expect(Escalated::Ticket.count).to eq(2)
+    expect(inbound.status).to eq('rejected')
+    expect(inbound.error_message).to eq(described_class::REJECT_INVALID_ADDRESS)
+    expect(Escalated::Ticket.count).to eq(1)
+    expect(Escalated::Reply.count).to eq(0)
   end
 
   it 'lets the admin setting switch agent replies on over config' do

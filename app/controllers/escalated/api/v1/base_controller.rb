@@ -38,11 +38,15 @@ module Escalated
         def unprocessable(exception)
           render json: {
             message: 'Validation failed.',
-            errors: exception.record.errors.full_messages
+            errors: exception.record.errors.to_hash
           }, status: :unprocessable_content
         end
 
-        def paginate(scope, per_page: 25)
+        def invalid_field(field, message)
+          render json: { message: 'Validation failed.', errors: { field => [message] } }, status: :unprocessable_content
+        end
+
+        def paginate(scope, per_page: 15)
           page = (params[:page] || 1).to_i
           per = (params[:per_page] || per_page).to_i
 
@@ -55,6 +59,7 @@ module Escalated
               current_page: page,
               per_page: per,
               total: total,
+              last_page: [(total.to_f / per).ceil, 1].max,
               total_pages: (total.to_f / per).ceil
             }
           }

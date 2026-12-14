@@ -4,38 +4,27 @@ module Escalated
   module Api
     module V1
       class TicketsController < BaseController
+        include Escalated::ApiTicketFields
+
         before_action :set_ticket,
                       only: %i[show reply status priority assign follow apply_macro custom_action tags destroy]
         before_action :check_ticket_policy
 
         # GET /api/v1/tickets
         def index
-          scope = TicketAccess.filter_accounts(Escalated::Ticket.all.recent, params)
-
-          scope = scope.by_ticket_type(params[:ticket_type]) if params[:ticket_type].present?
-          scope = scope.where(status: params[:status]) if params[:status].present?
-          scope = scope.where(priority: params[:priority]) if params[:priority].present?
-          scope = scope.assigned_to(params[:assigned_to]) if params[:assigned_to].present?
-          scope = scope.where(department_id: params[:department_id]) if params[:department_id].present?
-          scope = scope.unassigned if params[:unassigned] == 'true'
-          scope = scope.breached_sla if params[:sla_breached] == 'true'
-          scope = scope.search(params[:search]) if params[:search].present?
-
-          if params[:tag_ids].present?
-            tag_ids = Array(params[:tag_ids]).map(&:to_i)
-            scope = scope.joins(:tags).where(Escalated.table_name('tags') => { id: tag_ids }).distinct
+          if params.key?(:per_page) && !(1..100).cover?(Integer(params[:per_page].to_s, 10, exception: false))
+            return invalid_field(:per_page, 'Expected an integer between 1 and 100.')
           end
 
-          if params[:following] == 'true'
-            followers_table = Escalated.table_name('ticket_followers')
-            tickets_table = Escalated.table_name('tickets')
-            join_sql = "INNER JOIN #{followers_table} " \
-                       "ON #{followers_table}.ticket_id = #{tickets_table}.id"
-            followed_ticket_ids = Escalated::Ticket
-                                  .joins(join_sql)
-                                  .where("#{followers_table}.user_id = ?", current_user.id)
-                                  .pluck(:id)
-            scope = scope.where(id: followed_ticket_ids)
+          scope = filtered_tickets
+          scope = scope.where.not(status: %i[resolved closed]) if %w[1 true].include?(params[:open])
+          if params.key?(:updated_since)
+            begin
+              since = Time.iso8601(params[:updated_since].to_s)
+            rescue ArgumentError
+              return invalid_field(:updated_since, 'Expected an ISO 8601 timestamp.')
+            end
+            scope = scope.where(updated_at: since..)
           end
 
           result = paginate(scope)
@@ -110,7 +99,9 @@ module Escalated
 
         # PATCH /api/v1/tickets/:reference/status
         def status
-          params.require(:status)
+          unless Escalated::Ticket.statuses.key?(params[:status])
+            return invalid_field(:status, 'Select a valid status.')
+          end
 
           Services::TicketService.transition_status(
             @ticket,
@@ -133,9 +124,11 @@ module Escalated
 
         # POST /api/v1/tickets/:reference/assign
         def assign
-          params.require(:agent_id)
+          agent = Escalated.configuration.user_model.find_by(id: params[:agent_id])
+          unless agent && api_owner_agent?(agent) && (!agent.respond_to?(:active?) || agent.active?)
+            return invalid_field(:agent_id, 'Select an active agent.')
+          end
 
-          agent = Escalated.configuration.user_model.find(params[:agent_id])
           Services::AssignmentService.assign(@ticket, agent, actor: current_user)
 
           render json: { message: 'Ticket assigned.' }
@@ -215,6 +208,36 @@ module Escalated
 
         private
 
+        def filtered_tickets
+          scope = TicketAccess.filter_accounts(Escalated::Ticket.all.recent, params)
+          scope = scope.by_ticket_type(params[:ticket_type]) if params[:ticket_type].present?
+          scope = scope.where(status: params[:status]) if params[:status].present?
+          scope = scope.where(priority: params[:priority]) if params[:priority].present?
+          scope = scope.assigned_to(params[:assigned_to]) if params[:assigned_to].present?
+          scope = scope.where(department_id: params[:department_id]) if params[:department_id].present?
+          scope = scope.unassigned if %w[1 true].include?(params[:unassigned])
+          scope = scope.breached_sla if params[:sla_breached] == 'true'
+          scope = scope.search(params[:search]) if params[:search].present?
+
+          if params[:tag_ids].present?
+            tag_ids = Array(params[:tag_ids]).map(&:to_i)
+            scope = scope.joins(:tags).where(Escalated.table_name('tags') => { id: tag_ids }).distinct
+          end
+
+          if params[:following] == 'true'
+            followers_table = Escalated.table_name('ticket_followers')
+            tickets_table = Escalated.table_name('tickets')
+            join_sql = "INNER JOIN #{followers_table} " \
+                       "ON #{followers_table}.ticket_id = #{tickets_table}.id"
+            followed_ticket_ids = Escalated::Ticket
+                                  .joins(join_sql)
+                                  .where("#{followers_table}.user_id = ?", current_user.id)
+                                  .pluck(:id)
+            scope = scope.where(id: followed_ticket_ids)
+          end
+          scope
+        end
+
         def internal_note?
           [true, 'true'].include?(params[:is_internal_note])
         end
@@ -272,42 +295,6 @@ module Escalated
           end
         end
 
-        def ticket_list_json(ticket)
-          {
-            id: ticket.id,
-            reference: ticket.reference,
-            **TicketAccess.serialize_account(ticket),
-            subject: ticket.subject,
-            status: ticket.status,
-            priority: ticket.priority,
-            requester_name: ticket.requester_name,
-            requester_email: ticket.requester_email,
-            requester: {
-              name: ticket.requester_name
-            },
-            assignee: if ticket.assignee
-                        {
-                          id: ticket.assignee.id,
-                          name: ticket.assignee.respond_to?(:name) ? ticket.assignee.name : ticket.assignee.email
-                        }
-                      end,
-            department: if ticket.department
-                          {
-                            id: ticket.department.id,
-                            name: ticket.department.name
-                          }
-                        end,
-            tags: ticket.tags.map { |t| { id: t.id, name: t.name, color: t.color } },
-            sla_breached: ticket.sla_breached,
-            last_reply_at: ticket.last_reply_at&.iso8601,
-            last_reply_author: ticket.last_reply_author,
-            is_live_chat: ticket.is_live_chat,
-            is_snoozed: ticket.is_snoozed,
-            created_at: ticket.created_at&.iso8601,
-            updated_at: ticket.updated_at&.iso8601
-          }
-        end
-
         def ticket_detail_json(ticket)
           ticket.reload
 
@@ -316,6 +303,7 @@ module Escalated
 
           base = ticket_list_json(ticket).merge(
             description: ticket.description,
+            **staff_details(ticket),
             metadata: ticket.metadata,
             sla_policy: if ticket.sla_policy
                           {

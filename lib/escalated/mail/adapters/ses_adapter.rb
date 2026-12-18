@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'escalated/mail/ses_storage'
+require 'mail'
 require 'json'
 require 'base64'
 require 'digest'
@@ -221,6 +223,12 @@ module Escalated
         def build_inbound_message(ses_message)
           mail_data = ses_message['mail'] || {}
           content = ses_message['content']
+          action = ses_message.dig('receipt', 'action') || {}
+          if content.present? && action['encoding'] == 'BASE64'
+            content = Base64.strict_decode64(content.delete(" \t\r\n"))
+          elsif content.blank? && action['type'] == 'S3'
+            content = SesStorage.new.read(action)
+          end
 
           headers = extract_headers(mail_data)
           from_email = mail_data['source'] || headers['From']
@@ -236,7 +244,7 @@ module Escalated
           _, to_email = parse_email_address(to_email) if to_email.present?
 
           # Extract body from content (if raw email is provided)
-          body_text, body_html = extract_body(content)
+          body_text, body_html, attachments = extract_body(content)
 
           InboundMessage.new(
             from_email: from_email,
@@ -249,7 +257,7 @@ module Escalated
             in_reply_to: headers['In-Reply-To'],
             references: parse_references(headers['References']),
             headers: headers,
-            attachments: [],
+            attachments: attachments,
             authentication: authentication(ses_message)
           )
         end
@@ -282,17 +290,18 @@ module Escalated
         end
 
         def extract_body(content)
-          return ['', nil] if content.blank?
+          return ['', nil, []] if content.blank?
+          return [content, nil, []] unless content.match?(/\A[^\r\n:]+:.*?\r?\n\r?\n/m)
 
-          # If content is a raw MIME message (base64 encoded), do basic extraction
-          # For production, consider using the `mail` gem for robust MIME parsing
-          if content.is_a?(String)
-            # Try to find text/plain and text/html parts from a raw email
-            # This is a simplified parser; production should use the `mail` gem
-            [content, nil]
-          else
-            ['', nil]
+          message = ::Mail.read_from_string(content)
+          parts = message.multipart? ? message.all_parts : [message]
+          bodies = parts.reject(&:attachment?)
+          text = bodies.find { |part| part.mime_type.blank? || part.mime_type == 'text/plain' }
+          html = bodies.find { |part| part.mime_type == 'text/html' }
+          files = message.attachments.map do |part|
+            { filename: part.filename, content_type: part.mime_type, data: part.body.decoded }
           end
+          [text&.decoded.to_s, html&.decoded, files]
         end
       end
     end

@@ -28,7 +28,7 @@ module Escalated
         # The new-ticket mail, the `ticket_created` event (workflows, webhooks,
         # follower notifications) and the broadcast.
         def announce_created(ticket)
-          if Escalated.configuration.notification_channels.include?(:email)
+          if Escalated.configuration.notification_channels.include?(:email) && !ticket.try(:is_live_chat)
             Escalated::TicketMailer.new_ticket(ticket).deliver_later
           end
 
@@ -93,7 +93,8 @@ module Escalated
         def reply(ticket, params)
           reply = driver.add_reply(ticket, params)
 
-          if !params[:is_internal] && Escalated.configuration.notification_channels.include?(:email)
+          if !params[:is_internal] && !ticket.try(:is_live_chat) &&
+             Escalated.configuration.notification_channels.include?(:email)
             Escalated::TicketMailer.reply_received(ticket, reply).deliver_later
           end
 

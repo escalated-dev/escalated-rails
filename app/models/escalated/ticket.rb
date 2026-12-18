@@ -111,7 +111,9 @@ module Escalated
     scope :created_between, ->(from, to) { where(created_at: from..to) }
     scope :recent, -> { order(created_at: :desc) }
     scope :chat, -> { where(channel: 'chat') }
-    scope :live_chats, -> { chat.where(status: %i[open in_progress]) }
+    # Public replies move the ticket between waiting states without ending the chat.
+    LIVE_CHAT_STATUSES = %w[open in_progress waiting_on_customer waiting_on_agent].freeze
+    scope :live_chats, -> { chat.where(status: LIVE_CHAT_STATUSES, chat_ended_at: nil) }
     scope :by_channel, ->(channel) { where(channel: channel) }
     scope :snoozed, -> { where.not(snoozed_until: nil).where('snoozed_until > ?', Time.current) }
     scope :not_snoozed, -> { where(snoozed_until: nil).or(where(snoozed_until: ..Time.current)) }
@@ -227,7 +229,7 @@ module Escalated
     end
 
     def is_live_chat
-      channel == 'chat' && %w[open in_progress].include?(status)
+      chat? && chat_ended_at.nil? && LIVE_CHAT_STATUSES.include?(status)
     end
 
     def is_snoozed

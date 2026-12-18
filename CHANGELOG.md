@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep live chat openings and replies out of requester and follower email. Replies on a reopened ticket resume email once the chat ends.
+
 ## [0.7.17] - 2026-12-14
 
 ### Added

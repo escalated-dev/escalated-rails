@@ -19,6 +19,22 @@ RSpec.describe Escalated::Services::TicketService, '.reply' do
     ActionMailer::Base.deliveries.clear
   end
 
+  it 'keeps live chat openings and replies out of requester and follower mail' do
+    ticket.update!(channel: 'chat', status: :open)
+    perform_enqueued_jobs do
+      described_class.announce_created(ticket)
+      described_class.reply(ticket, body: 'Hello', author: agent, is_internal: false)
+      described_class.reply(ticket, body: 'Hi', author: customer, is_internal: false)
+    end
+    expect(ActionMailer::Base.deliveries).to be_empty
+
+    ticket.update!(chat_ended_at: Time.current, status: :open)
+    perform_enqueued_jobs do
+      described_class.reply(ticket, body: 'Follow up', author: agent, is_internal: false)
+    end
+    expect(ActionMailer::Base.deliveries.flat_map(&:to)).to contain_exactly(customer.email, follower.email)
+  end
+
   it 'emails nobody about an internal note on a followed ticket' do
     perform_enqueued_jobs do
       described_class.reply(ticket, body: 'Card ends 4242, refund it.', author: agent, is_internal: true)

@@ -153,6 +153,7 @@ module Escalated
           actor = payload[:agent]
           # Internal notes are never emailed to anyone.
           return if event == :reply_added && reply.respond_to?(:is_internal) && reply.is_internal
+          return if event == :reply_added && ticket.try(:is_live_chat)
 
           Array(ticket.followers).uniq.each do |follower|
             # Skip the actor (person who performed the action)

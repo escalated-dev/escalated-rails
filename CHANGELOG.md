@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Read SES messages from a configured S3 bucket and decode inline Base64 MIME. See [setup](docs/inbound-email.md#ses-mail-stored-in-s3).
+
 ### Fixed
 
 - Keep live chat openings and replies out of requester and follower email. Replies on a reopened ticket resume email once the chat ends.

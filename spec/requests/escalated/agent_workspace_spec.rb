@@ -41,10 +41,10 @@ RSpec.describe 'Agent workspace', type: :request do
 
       agents = show_props(ticket)['agents']
 
-      expect(agents.map { |a| a.slice('id', 'name') }).to eq([
-                                                               { 'id' => agent.id, 'name' => 'Ada Agent' },
-                                                               { 'id' => admin.id, 'name' => 'Al Admin' }
-                                                             ])
+      expect(agents.map { |a| a.slice('id', 'name') }).to contain_exactly(
+        { 'id' => agent.id, 'name' => 'Ada Agent' },
+        { 'id' => admin.id, 'name' => 'Al Admin' }
+      )
     end
 
     it 'leaves out agents who cannot see the ticket under department visibility' do

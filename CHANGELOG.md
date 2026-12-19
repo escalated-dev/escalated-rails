@@ -6,13 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.18] - 2026-12-19
+
 ### Added
 
-- Read SES messages from a configured S3 bucket and decode inline Base64 MIME. See [setup](docs/inbound-email.md#ses-mail-stored-in-s3).
+- Read SES messages from a configured S3 bucket and decode inline Base64 MIME. See [setup](https://github.com/escalated-dev/escalated-rails/blob/v0.7.18/docs/inbound-email.md#ses-mail-stored-in-s3).
 
 ### Fixed
 
 - Keep live chat openings and replies out of requester and follower email. Replies on a reopened ticket resume email once the chat ends.
+
+### Upgrading
+
+- This patch adds no database migrations.
+- Use `@escalated-dev/escalated` 0.12.14 or later for shared pages.
+- SES verifies SNS signatures. Staff API and MCP access follow the owner's current role, and attachment downloads reject MCP credentials. Mentions are restricted to staff with ticket access. The follower notification path and mailer both exclude internal notes.
+- Rails keeps its existing mail settings. The shared frontend's `notify_agents_by_email` and `notify_requesters_by_email` switches are used by other ports. Rails workflow `send_notification` writes a log entry.
+- S3 retrieval stays off unless you configure a bucket. Allow the reader to access only the mail prefix.
+- AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) remain off by default. Each has its own admin setting.
 
 ## [0.7.17] - 2026-12-14
 

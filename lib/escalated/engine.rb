@@ -45,11 +45,14 @@ module Escalated
     end
 
     initializer 'escalated.migrations' do |app|
-      unless app.root.to_s.match?(root.to_s)
-        config.paths['db/migrate'].expanded.each do |expanded_path|
-          app.config.paths['db/migrate'] << expanded_path
-        end
-      end
+      next if app.root == root
+
+      # Rails gives copied migrations new timestamps but keeps their class names.
+      # Registering the originals too makes db:migrate refuse the duplicate names.
+      paths = app.config.paths['db/migrate']
+      next if paths.expanded.any? { |dir| Dir.glob('*.escalated.rb', base: dir).any? }
+
+      config.paths['db/migrate'].expanded.each { |dir| paths << dir }
     end
 
     initializer 'escalated.pundit' do

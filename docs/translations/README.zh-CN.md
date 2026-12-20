@@ -155,14 +155,22 @@
   <a href="https://www.ruby-lang.org"><img src="https://img.shields.io/badge/Ruby-CC342D?style=for-the-badge&logo=ruby&logoColor=white" alt="Ruby"></a>
   <a href="https://vuejs.org"><img src="https://img.shields.io/badge/Vue.js-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white" alt="Vue.js"></a>
   <a href="https://inertiajs.com"><img src="https://img.shields.io/badge/Inertia-9553E9?style=for-the-badge&logo=inertia&logoColor=white" alt="Inertia"></a>
-  <a href="https://rubygems.org/gems/escalated"><img src="https://img.shields.io/gem/v/escalated?label=RubyGems&color=E9573F&style=for-the-badge&logo=rubygems&logoColor=white" alt="escalated on RubyGems"></a>
+  <a href="https://github.com/escalated-dev/escalated-rails/releases/latest"><img src="https://img.shields.io/github/v/release/escalated-dev/escalated-rails?label=Release&color=E9573F&style=for-the-badge&logo=github&logoColor=white" alt="Latest release on GitHub"></a>
   <a href="https://www.npmjs.com/package/@escalated-dev/escalated"><img src="https://img.shields.io/badge/UI_on_npm-CB3837?style=for-the-badge&logo=npm&logoColor=white" alt="Shared Vue UI on npm"></a>
 </p>
 
 ## 快速开始
 
+```ruby
+# Gemfile
+gem 'escalated-locale', git: 'https://github.com/escalated-dev/escalated-locale.git',
+                        glob: 'packages/rubygems/escalated-locale.gemspec',
+                        ref: '613c3dfac6b5c9671492659397c7086d81eaeb17'
+gem 'escalated', git: 'https://github.com/escalated-dev/escalated-rails.git', tag: 'v0.7.18'
+```
+
 ```bash
-bundle add escalated
+bundle install
 npm install @escalated-dev/escalated
 rails generate escalated:install
 rails db:migrate

@@ -9,8 +9,22 @@
 
 ## Quick Start
 
+Escalated is not published to RubyGems yet, so add it to your `Gemfile` from its
+[latest GitHub release](https://github.com/escalated-dev/escalated-rails/releases/latest), with the
+`escalated-locale` translations it depends on. Don't run `bundle add escalated`: the `escalated` gem
+on RubyGems is an old 0.4.0 release without the current security fixes. To upgrade later, change
+`tag:` to the new release and run `bundle update escalated`.
+
+```ruby
+# Gemfile
+gem 'escalated-locale', git: 'https://github.com/escalated-dev/escalated-locale.git',
+                        glob: 'packages/rubygems/escalated-locale.gemspec',
+                        ref: '613c3dfac6b5c9671492659397c7086d81eaeb17'
+gem 'escalated', git: 'https://github.com/escalated-dev/escalated-rails.git', tag: 'v0.7.18'
+```
+
 ```bash
-bundle add escalated
+bundle install
 npm install @escalated-dev/escalated
 rails generate escalated:install
 rails db:migrate

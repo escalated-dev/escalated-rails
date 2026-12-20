@@ -54,6 +54,37 @@ running.
 
 Visit `/support` — you're live.
 
+## Upgrading
+
+Update the gem, then run the new migrations:
+
+```bash
+bundle update escalated
+bin/rails db:migrate
+```
+
+That is the whole upgrade for every install:
+
+- **Migrations copied into `db/migrate`** (what `rails generate escalated:install` does).
+  `db:migrate` runs the copies you have plus any migration the new release adds, straight from
+  the gem. Run `bin/rails escalated:install:migrations` first only if you want copies of the new
+  migrations to edit.
+- **No copies** (migrations run from the gem). `db:migrate` runs the new ones. You don't need
+  `escalated:install:migrations`.
+- **Escalated on its own database** ([operations](operations.md#migrations)). Run that database's
+  migrations (`bin/rails db:migrate` or `bin/rails db:migrate:support`). Migrations the release
+  adds run there, not on your primary database.
+
+Each Escalated migration runs once whichever way you installed: if a migration has both a copy and
+the gem's original, only one of them runs.
+
+**Copied migrations after running them from the gem.** Hosts that ran the migrations from the gem
+and then ran `escalated:install:migrations` (as the 0.7.18 docs said) got
+`ActiveRecord::DuplicateMigrationNameError` from `db:migrate`. After updating, `db:migrate` skips
+copies of migrations that already ran from the gem, and nothing else is needed. None of those
+copies has run, so you can also delete them (the `db/migrate/*.escalated.rb` files that command
+created).
+
 ## Embedding the admin in your own admin panel (optional)
 
 Escalated's admin is a standalone panel at `/support/admin`, and that stays the default: nothing below changes anything until you turn it on. If your app already has an admin panel, you can mount Escalated's admin screens under your prefix and guards instead, render them inside your Inertia/Vue layout or your ERB admin layout (or an allow-listed iframe), and list Escalated's admin menu in your own sidebar:

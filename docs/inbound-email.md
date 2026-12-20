@@ -65,7 +65,7 @@ poll_imap:
 - Guest tickets for unknown senders with auto-derived display names
 - Resolved or closed tickets reopen when the requester replies by email (`reopen_on_reply`, below)
 - Duplicate detection via `Message-ID` headers
-- Attachment handling with configurable size and count limits
+- Attachments on SES mail (inline or stored in S3) are saved on the new ticket or the reply, within `max_attachments`, `max_attachment_size_kb` and the content types uploads allow. Executable and script types are skipped, and a skipped file is logged while the message is still kept. The Postmark, Mailgun and IMAP adapters do not pass attachments yet
 - Audit logging of every inbound email
 - All settings configurable from admin panel with env fallback
 
@@ -107,4 +107,4 @@ to its region. Use `ESCALATED_SES_S3_KEY`, `ESCALATED_SES_S3_SECRET` and optiona
 Inline content takes precedence. With no bucket or a different bucket, the
 adapter makes no S3 request and retains its previous behavior. For the configured
 bucket, a failed, incomplete, empty or oversized read (over 40 MiB) returns HTTP
-500 so SNS can retry before a ticket is created.
+500 so SNS can retry before a ticket is created. Attachments in the stored message are saved like those of inline mail.

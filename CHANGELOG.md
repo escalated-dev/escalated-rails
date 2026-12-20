@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Save the attachments of SES mail, inline or stored in S3, on the new ticket
+  or the reply. The adapter read them but they were never stored. Files over
+  `max_attachments` or `max_attachment_size_kb`, of a content type uploads
+  refuse, or with an executable or script extension are skipped and logged.
 - Load the host copies of Escalated migrations once after running the install
   generator. Apps without copied migrations still load them from the engine.
   Hosts using copies should run `bin/rails escalated:install:migrations`

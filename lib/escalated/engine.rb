@@ -44,15 +44,17 @@ module Escalated
       app.config.assets.precompile += %w[escalated_manifest.js] if app.config.respond_to?(:assets)
     end
 
+    # The engine's migrations run from the gem unless the host copied them.
+    # Escalated::MigrationPaths lists each one once when it did, and keeps
+    # migrations added by later releases pending either way.
     initializer 'escalated.migrations' do |app|
+      unless ActiveRecord::MigrationContext < Escalated::MigrationContextFiles
+        ActiveRecord::MigrationContext.prepend(Escalated::MigrationContextFiles)
+      end
       next if app.root == root
 
-      # Rails gives copied migrations new timestamps but keeps their class names.
-      # Registering the originals too makes db:migrate refuse the duplicate names.
       paths = app.config.paths['db/migrate']
-      next if paths.expanded.any? { |dir| Dir.glob('*.escalated.rb', base: dir).any? }
-
-      config.paths['db/migrate'].expanded.each { |dir| paths << dir }
+      Escalated::MigrationPaths.engine_paths.each { |dir| paths << dir unless paths.expanded.include?(dir) }
     end
 
     initializer 'escalated.pundit' do

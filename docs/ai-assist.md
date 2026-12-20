@@ -10,10 +10,12 @@ is never sent on its own; a summary is shown in the sidebar and not saved.
 
 ## Turning it on
 
-1. Run `bin/rails escalated:install:migrations db:migrate`. Migrations `071`
-   and `072` add two tables, `{prefix}ai_connections` and
+1. Run `bin/rails db:migrate` (on Escalated's own database, if it has one).
+   Migrations `071` and `072` add two tables, `{prefix}ai_connections` and
    `{prefix}ai_requests`, on the connection Escalated uses
-   (`config.database_connection`).
+   (`config.database_connection`). They run from the gem whether or not you
+   copied earlier migrations; see
+   [upgrading](getting-started.md#upgrading).
 2. Open **Admin > Settings > AI assist** (`/support/admin/settings/ai`) and add
    a connection: pick a provider, paste an API key, choose a model (type it or
    use **Fetch models**), then **Test connection**.

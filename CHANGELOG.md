@@ -11,11 +11,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The README and getting-started guide install the gem from its GitHub release
   tag. `bundle add escalated` installed the unrelated 0.4.0 release on
   RubyGems, and the RubyGems badge showed that version.
+- `bin/rails db:migrate` no longer fails with
+  `ActiveRecord::DuplicateMigrationNameError` when the host has copied
+  Escalated's migrations. Each migration runs once: the host's copy, or the
+  gem's original when there is no copy or only the original has run.
+  Migrations added by later releases run from the gem without copying them
+  again.
+- With Escalated on its own database and its migrations copied into that
+  database's `migrations_paths`, the primary database no longer runs them, and
+  new migrations run on Escalated's database.
 
-- Load the host copies of Escalated migrations once after running the install
-  generator. Apps without copied migrations still load them from the engine.
-  Hosts using copies should run `bin/rails escalated:install:migrations`
-  before `bin/rails db:migrate` on upgrades.
+### Upgrading
+
+- Every install: point `tag:` in the Gemfile at the new release and run
+  `bundle update escalated`, then `bin/rails db:migrate` (on Escalated's own
+  database, if it has one). `escalated:install:migrations` is optional. See
+  [upgrading](docs/getting-started.md#upgrading).
+- If you ran the migrations from the gem and then ran
+  `escalated:install:migrations`, as the 0.7.18 AI assist and agent panel docs
+  said, `db:migrate` now skips those copies. You can delete them.
 
 ## [0.7.18] - 2026-12-19
 

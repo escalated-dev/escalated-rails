@@ -6,8 +6,9 @@ pages' required props. The contract is ADR
 in escalated-developer-context; escalated-laravel is the reference
 implementation. Everything here is optional: an older frontend ignores it.
 
-Run `bin/rails escalated:install:migrations db:migrate` for migration
-`070_create_escalated_agent_panel_data`.
+Run `bin/rails db:migrate` for migration
+`070_create_escalated_agent_panel_data`. It runs from the gem whether or not
+you copied earlier migrations; see [upgrading](getting-started.md#upgrading).
 
 ## The agent's own status
 

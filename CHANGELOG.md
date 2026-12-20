@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The README and getting-started guide install the gem from its GitHub release
+  tag. `bundle add escalated` installed the unrelated 0.4.0 release on
+  RubyGems, and the RubyGems badge showed that version.
+
 - Load the host copies of Escalated migrations once after running the install
   generator. Apps without copied migrations still load them from the engine.
   Hosts using copies should run `bin/rails escalated:install:migrations`

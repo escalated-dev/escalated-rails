@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Load the host copies of Escalated migrations once after running the install
+  generator. Apps without copied migrations still load them from the engine.
+  Hosts using copies should run `bin/rails escalated:install:migrations`
+  before `bin/rails db:migrate` on upgrades.
+
 ## [0.7.18] - 2026-12-19
 
 ### Added

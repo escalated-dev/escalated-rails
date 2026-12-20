@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The README and getting-started guide install the gem from its GitHub release
   tag. `bundle add escalated` installed the unrelated 0.4.0 release on
   RubyGems, and the RubyGems badge showed that version.
+- Save the attachments of SES mail, inline or stored in S3, on the new ticket
+  or the reply. The adapter read them but they were never stored. Files over
+  `max_attachments` or `max_attachment_size_kb`, of a content type uploads
+  refuse, or with an executable or script extension are skipped and logged.
 - `bin/rails db:migrate` no longer fails with
   `ActiveRecord::DuplicateMigrationNameError` when the host has copied
   Escalated's migrations. Each migration runs once: the host's copy, or the

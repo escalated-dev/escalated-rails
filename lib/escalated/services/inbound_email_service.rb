@@ -246,6 +246,7 @@ module Escalated
                                                   is_system: false
                                                 })
 
+          store_attachments(reply, message.attachments)
           reopen_after_reply(ticket, :requester, author)
 
           Rails.logger.info(
@@ -311,12 +312,62 @@ module Escalated
             Services::NotificationService.dispatch(:ticket_created, ticket: ticket)
           end
 
+          store_attachments(ticket, message.attachments)
+
           Rails.logger.info(
             "[Escalated::InboundEmailService] Created ticket #{ticket.reference} from #{message.from_email}" \
             "#{' (guest)' unless user}"
           )
 
           ticket
+        end
+
+        # Save the mail's files on the ticket or reply within the upload
+        # limits: max_attachments in all, max_attachment_size_kb each, the
+        # AttachmentService content types, and never BLOCKED_EXTENSIONS. A file
+        # outside them is skipped and logged; the message is still kept.
+        def store_attachments(attachable, attachments)
+          room = Escalated.configuration.max_attachments.to_i - attachable.attachments.count
+
+          Array(attachments).each do |file|
+            file = file.to_h.transform_keys(&:to_sym)
+            filename = File.basename(file[:filename].to_s.tr('\\', '/')).presence || 'attachment'
+            data = file[:data].to_s.b
+            problem = room <= 0 ? 'the attachment limit was reached' : attachment_problem(filename, file, data)
+            if problem
+              Rails.logger.info("[Escalated::InboundEmailService] Skipped attachment #{filename}: #{problem}")
+              next
+            end
+
+            store_attachment(attachable, data, filename, file[:content_type].to_s)
+            room -= 1
+          end
+        end
+
+        def attachment_problem(filename, file, data)
+          max_bytes = Escalated.configuration.max_attachment_size_kb.to_i * 1024
+          extension = File.extname(filename).delete_prefix('.').downcase
+
+          if data.empty?
+            'it is empty'
+          elsif data.bytesize > max_bytes
+            "it is larger than #{Escalated.configuration.max_attachment_size_kb} KB"
+          elsif BLOCKED_EXTENSIONS.include?(extension)
+            "the .#{extension} type is blocked"
+          elsif AttachmentService::ALLOWED_CONTENT_TYPES.exclude?(file[:content_type].to_s)
+            "the #{file[:content_type].inspect} content type is not allowed"
+          end
+        end
+
+        # In a savepoint, so a file that fails to store cannot undo the ticket.
+        def store_attachment(attachable, data, filename, content_type)
+          ActiveRecord::Base.transaction(requires_new: true) do
+            AttachmentService.store_content(attachable, data, filename: filename, content_type: content_type)
+          end
+        rescue StandardError => e
+          Rails.logger.warn(
+            "[Escalated::InboundEmailService] Could not store attachment #{filename}: #{e.class}: #{e.message}"
+          )
         end
 
         # The body to save, preferring plain text; HTML is sanitized. With

@@ -376,6 +376,14 @@ bin/rails escalated:install:migrations MIGRATIONS_PATH=db/support_migrate
 bin/rails db:migrate:support
 ```
 
+Once the copies are in that path, the primary database no longer runs
+Escalated's migrations, and migrations added by later releases run on the
+support database straight from the gem: an upgrade is `bin/rails db:migrate`
+(or `db:migrate:support`). Copying again is only needed if you want to edit the
+new migrations. The copies must be in a path set with `migrations_paths` in
+`config/database.yml`; that is how the engine tells which database they belong
+to.
+
 Setting `database_connection` on an existing install does not move existing
 data. Migrate the tables and copy the rows across before pointing Escalated at
 the new database.

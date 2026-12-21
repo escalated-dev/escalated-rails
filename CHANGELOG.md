@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.19] - 2026-12-20
+
 ### Fixed
 
 - The README and getting-started guide install the gem from its GitHub release
@@ -17,8 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   refuse, or with an executable or script extension are skipped and logged.
 - `bin/rails db:migrate` no longer fails with
   `ActiveRecord::DuplicateMigrationNameError` when the host has copied
-  Escalated's migrations. Each migration runs once: the host's copy, or the
-  gem's original when there is no copy or only the original has run.
+  Escalated's migrations. Each migration runs once. Rails uses the host's
+  copy when present unless the original migration has already run.
   Migrations added by later releases run from the gem without copying them
   again.
 - With Escalated on its own database and its migrations copied into that
@@ -27,10 +29,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Upgrading
 
-- Every install: point `tag:` in the Gemfile at the new release and run
+- Point `tag:` in the Gemfile at the new release and run
   `bundle update escalated`, then `bin/rails db:migrate` (on Escalated's own
   database, if it has one). `escalated:install:migrations` is optional. See
-  [upgrading](docs/getting-started.md#upgrading).
+  [upgrading](https://github.com/escalated-dev/escalated-rails/blob/v0.7.19/docs/getting-started.md#upgrading).
 - If you ran the migrations from the gem and then ran
   `escalated:install:migrations`, as the 0.7.18 AI assist and agent panel docs
   said, `db:migrate` now skips those copies. You can delete them.

@@ -149,9 +149,14 @@ module Escalated
 
         # POST /api/v1/tickets/:reference/apply_macro
         def apply_macro
-          params.require(:macro_id)
+          # The staff API contract answers a missing or non-integer macro_id
+          # with 422, not the 400 that params.require would raise.
+          macro_id = params[:macro_id]
+          unless macro_id.is_a?(Integer) || macro_id.to_s.match?(/\A\d+\z/)
+            return invalid_field(:macro_id, 'The macro id must be an integer.')
+          end
 
-          macro = Escalated::Macro.for_agent(current_user.id).find(params[:macro_id])
+          macro = Escalated::Macro.for_agent(current_user.id).find(macro_id.to_i)
           Services::MacroService.apply(macro, @ticket, actor: current_user)
 
           render json: { message: "Macro \"#{macro.name}\" applied." }

@@ -333,18 +333,20 @@ module Escalated
             file = file.to_h.transform_keys(&:to_sym)
             filename = File.basename(file[:filename].to_s.tr('\\', '/')).presence || 'attachment'
             data = file[:data].to_s.b
-            problem = room <= 0 ? 'the attachment limit was reached' : attachment_problem(filename, file, data)
+            # "text/plain; charset=utf-8" is checked and saved as text/plain.
+            content_type = file[:content_type].to_s.split(';').first.to_s.strip.downcase
+            problem = room <= 0 ? 'the attachment limit was reached' : attachment_problem(filename, content_type, data)
             if problem
               Rails.logger.info("[Escalated::InboundEmailService] Skipped attachment #{filename}: #{problem}")
               next
             end
 
-            store_attachment(attachable, data, filename, file[:content_type].to_s)
+            store_attachment(attachable, data, filename, content_type)
             room -= 1
           end
         end
 
-        def attachment_problem(filename, file, data)
+        def attachment_problem(filename, content_type, data)
           max_bytes = Escalated.configuration.max_attachment_size_kb.to_i * 1024
           extension = File.extname(filename).delete_prefix('.').downcase
 
@@ -354,8 +356,8 @@ module Escalated
             "it is larger than #{Escalated.configuration.max_attachment_size_kb} KB"
           elsif BLOCKED_EXTENSIONS.include?(extension)
             "the .#{extension} type is blocked"
-          elsif AttachmentService::ALLOWED_CONTENT_TYPES.exclude?(file[:content_type].to_s)
-            "the #{file[:content_type].inspect} content type is not allowed"
+          elsif AttachmentService::ALLOWED_CONTENT_TYPES.exclude?(content_type)
+            "the #{content_type.inspect} content type is not allowed"
           end
         end
 

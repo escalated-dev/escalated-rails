@@ -30,7 +30,7 @@ module Escalated
             in_reply_to: safe_param(params, 'In-Reply-To'),
             references: parse_references(safe_param(params, 'References')),
             headers: parse_headers(safe_param(params, 'message-headers')),
-            attachments: [],
+            attachments: extract_attachments(params),
             authentication: authentication(safe_param(params, 'message-headers'))
           )
         end
@@ -89,6 +89,24 @@ module Escalated
             parse_email_address(from_field)
           else
             [nil, safe_param(params, 'sender')]
+          end
+        end
+
+        # The files a forwarding route posts as attachment-1 ... attachment-N,
+        # in that order. Stored-message notifications list attachments as
+        # URLs instead, which need the Mailgun API key and are not fetched.
+        # The limits are checked by InboundEmailService.
+        def extract_attachments(params)
+          numbered = params.keys.filter_map do |key|
+            index = key.to_s[/\Aattachment-(\d+)\z/, 1]
+            [index.to_i, params[key]] if index
+          end
+
+          numbered.sort_by(&:first).filter_map do |_, file|
+            next unless file.respond_to?(:read) && file.respond_to?(:original_filename)
+
+            file.rewind if file.respond_to?(:rewind)
+            { filename: file.original_filename.to_s, content_type: file.content_type.to_s, data: file.read.to_s }
           end
         end
 

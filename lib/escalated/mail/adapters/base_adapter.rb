@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'mail'
+
 module Escalated
   module Mail
     module Adapters
@@ -49,6 +51,22 @@ module Escalated
           else
             [nil, address_string.strip.downcase]
           end
+        end
+
+        # The plain text body, HTML body and attached files of a raw RFC 822
+        # message, read with the mail gem. Each file is a hash of filename,
+        # content_type and data, which InboundEmailService saves within the
+        # upload limits.
+        def mime_parts(raw)
+          message = ::Mail.read_from_string(raw)
+          parts = message.multipart? ? message.all_parts : [message]
+          bodies = parts.reject(&:attachment?)
+          text = bodies.find { |part| part.mime_type.blank? || part.mime_type == 'text/plain' }
+          html = bodies.find { |part| part.mime_type == 'text/html' }
+          files = message.attachments.map do |part|
+            { filename: part.filename, content_type: part.mime_type, data: part.body.decoded }
+          end
+          [text&.decoded.to_s, html&.decoded, files]
         end
 
         # Parse a comma-separated list of email addresses

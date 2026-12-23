@@ -65,7 +65,7 @@ poll_imap:
 - Guest tickets for unknown senders with auto-derived display names
 - Resolved or closed tickets reopen when the requester replies by email (`reopen_on_reply`, below)
 - Duplicate detection via `Message-ID` headers
-- Attachments on SES mail (inline or stored in S3) are saved on the new ticket or the reply, within `max_attachments`, `max_attachment_size_kb` and the content types uploads allow. Executable and script types are skipped, and a skipped file is logged while the message is still kept. The Postmark, Mailgun and IMAP adapters do not pass attachments yet
+- Attachments are saved on the new ticket or the reply from every adapter: Postmark's `Attachments` (inline images included), the `attachment-1` ... `attachment-N` files of a Mailgun forwarding route, and the MIME parts of SES mail (inline or stored in S3) and of mail polled over IMAP. They are kept within `max_attachments`, `max_attachment_size_kb` and the content types uploads allow, and a file name loses any path. Executable and script types are skipped, and a skipped file is logged while the message is still kept. Mailgun stored-message notifications list attachments as URLs, which are not fetched
 - Audit logging of every inbound email
 - All settings configurable from admin panel with env fallback
 

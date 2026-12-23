@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'mail'
 require 'net/imap'
 
 module Escalated
@@ -124,21 +125,21 @@ module Escalated
           # Parse headers for In-Reply-To and References
           headers = parse_raw_headers(raw_headers)
 
-          # Extract plain text body
-          body_text, body_html = extract_body_parts(rfc822)
+          body_text, body_html, attachments = extract_body_parts(rfc822, uid)
 
           message = InboundMessage.new(
             from_email: from_email,
             from_name: from_name,
             to_email: to_email,
             subject: envelope.subject || '(no subject)',
-            body_text: body_text.presence || raw_body,
+            # BODY[TEXT] only when no part could be read, as it is raw MIME.
+            body_text: body_text.presence || (raw_body if body_html.blank?),
             body_html: body_html,
             message_id: envelope.message_id,
             in_reply_to: envelope.in_reply_to,
             references: parse_references(headers['References']),
             headers: headers,
-            attachments: [],
+            attachments: attachments,
             authentication: authentication(raw_headers)
           )
 
@@ -188,38 +189,20 @@ module Escalated
           headers
         end
 
-        def extract_body_parts(rfc822)
-          return ['', nil] if rfc822.blank?
+        # The text and HTML bodies and the attached files, read from the MIME
+        # parts with the mail gem, so nested multipart, transfer encodings and
+        # text attachments are handled. If the message cannot be parsed, the
+        # caller falls back to BODY[TEXT] and no files are saved.
+        def extract_body_parts(rfc822, uid)
+          return ['', nil, []] if rfc822.blank?
 
-          # Simple MIME extraction — for production, use the `mail` gem
-          # This handles the common case of plain text emails
-          body_text = ''
-          body_html = nil
-
-          # Check for multipart boundary
-          if rfc822 =~ /Content-Type:.*?boundary="?([^";\s]+)"?/mi
-            boundary = ::Regexp.last_match(1)
-            parts = rfc822.split("--#{boundary}")
-
-            parts.each do |part|
-              if part =~ %r{Content-Type:\s*text/plain}i
-                body_text = extract_part_body(part)
-              elsif part =~ %r{Content-Type:\s*text/html}i
-                body_html = extract_part_body(part)
-              end
-            end
-          else
-            # No multipart — treat the whole body as text
-            body_text = rfc822.sub(/\A.*?\r?\n\r?\n/m, '')
-          end
-
-          [body_text, body_html]
-        end
-
-        def extract_part_body(part)
-          # Skip headers, extract body after blank line
-          body = part.sub(/\A.*?\r?\n\r?\n/m, '')
-          body&.strip || ''
+          body_text, body_html, attachments = mime_parts(rfc822)
+          [body_text.strip, body_html&.strip, attachments]
+        rescue StandardError => e
+          Rails.logger.warn(
+            "[Escalated::ImapAdapter] Could not read the MIME parts of message #{uid}: #{e.class}: #{e.message}"
+          )
+          ['', nil, []]
         end
       end
     end

@@ -31,7 +31,7 @@ module Escalated
             in_reply_to: headers['In-Reply-To'],
             references: parse_references(headers['References']),
             headers: headers,
-            attachments: [],
+            attachments: extract_attachments(params),
             authentication: authentication(params['Headers'])
           )
         end
@@ -94,6 +94,22 @@ module Escalated
             to_full.first['Email']
           else
             safe_param(params, 'To')&.then { |t| parse_email_address(t).last }
+          end
+        end
+
+        # Postmark's Attachments array: Name, base64 Content, ContentType,
+        # ContentLength and ContentID (set for inline images, which are
+        # saved too). Entries that are not objects are ignored; the limits
+        # are checked by InboundEmailService.
+        def extract_attachments(params)
+          Array(params['Attachments']).filter_map do |file|
+            next unless file.is_a?(Hash)
+
+            {
+              filename: file['Name'].to_s,
+              content_type: file['ContentType'].to_s,
+              data: file['Content'].to_s.unpack1('m')
+            }
           end
         end
 

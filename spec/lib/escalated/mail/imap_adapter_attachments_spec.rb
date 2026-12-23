@@ -62,7 +62,7 @@ RSpec.describe Escalated::Mail::Adapters::ImapAdapter do
 
     expect(message.body_text).to eq('Hello from IMAP')
     expect(message.body_html).to eq('<p>Hello from IMAP</p>')
-    expect(message.attachments.map { |file| file[:filename] }).to contain_exactly('notes.txt', 'report.pdf')
+    expect(message.attachments.pluck(:filename)).to contain_exactly('notes.txt', 'report.pdf')
     pdf = message.attachments.find { |file| file[:filename] == 'report.pdf' }
     expect(pdf).to include(content_type: 'application/pdf', data: '%PDF-1.4 report')
   end
@@ -94,6 +94,22 @@ RSpec.describe Escalated::Mail::Adapters::ImapAdapter do
 
     expect(inbound.status).to eq('processed')
     expect(saved(inbound.ticket)).to eq([['ok.pdf', '%PDF ok']])
+  end
+
+  it 'uses the HTML part, not the raw MIME text, for a message with no text part' do
+    mail = Mail.new
+    mail.from = 'owner@example.com'
+    mail.to = "support@#{domain}"
+    mail.subject = 'HTML only'
+    mail.message_id = '<html-only@mail.example.net>'
+    mail.html_part = Mail::Part.new(content_type: 'text/html; charset=UTF-8', body: '<p>Only HTML</p>')
+    mail.attachments['report.pdf'] = '%PDF-1.4 report'
+
+    message = fetched(mail.to_s)
+
+    expect(message.body_text).to be_nil
+    expect(message.body_html).to eq('<p>Only HTML</p>')
+    expect(message.attachments.pluck(:filename)).to eq(['report.pdf'])
   end
 
   it 'reads a plain message with no MIME parts as the body with no attachments' do

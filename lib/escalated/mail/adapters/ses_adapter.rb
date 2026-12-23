@@ -293,15 +293,7 @@ module Escalated
           return ['', nil, []] if content.blank?
           return [content, nil, []] unless content.match?(/\A[^\r\n:]+:.*?\r?\n\r?\n/m)
 
-          message = ::Mail.read_from_string(content)
-          parts = message.multipart? ? message.all_parts : [message]
-          bodies = parts.reject(&:attachment?)
-          text = bodies.find { |part| part.mime_type.blank? || part.mime_type == 'text/plain' }
-          html = bodies.find { |part| part.mime_type == 'text/html' }
-          files = message.attachments.map do |part|
-            { filename: part.filename, content_type: part.mime_type, data: part.body.decoded }
-          end
-          [text&.decoded.to_s, html&.decoded, files]
+          mime_parts(content)
         end
       end
     end

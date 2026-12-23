@@ -10,6 +10,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Staff API `POST /tickets/{reference}/macro` answers 422 for a missing or
   non-integer `macro_id`, as staff API contract v1 says (was 400).
+- Save the attachments of Postmark, Mailgun and IMAP mail on the new ticket
+  or the reply, as SES mail already did. The adapters dropped them. Postmark's
+  base64 `Attachments` (inline images included), the `attachment-N` files of
+  a Mailgun forwarding route and the MIME parts of polled IMAP mail go through
+  the same count, size, content type and blocked-extension checks. A content
+  type with parameters, such as `text/plain; charset=utf-8`, is checked as its
+  bare type.
+- IMAP mail is read with the mail gem, so nested multipart messages and
+  quoted-printable or base64 bodies give the right text, a text attachment
+  no longer replaces the body, and an HTML-only message uses its HTML part
+  instead of the raw MIME source.
 
 ## [0.7.19] - 2026-12-20
 

@@ -87,7 +87,10 @@ That is the whole upgrade for every install:
   `escalated:install:migrations`.
 - **Escalated on its own database** ([operations](operations.md#migrations)). Run that database's
   migrations (`bin/rails db:migrate` or `bin/rails db:migrate:support`). Migrations the release
-  adds run there, not on your primary database.
+  adds run there, not on your primary database. Upgrading from a release before 0.7.19 may have
+  left unused Escalated tables on your primary database, listed as `NO FILE` by
+  `bin/rails db:migrate:status:primary`; see
+  [removing them](operations.md#upgrading-from-before-0719).
 
 Each Escalated migration runs once whichever way you installed: if a migration has both a copy and
 the gem's original, only one of them runs.

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Docs
+
+- With Escalated on its own database, releases before 0.7.19 also ran its
+  migrations on the primary database when `bin/rails db:migrate` ran. The
+  upgrade guide now says those tables and `schema_migrations` rows are
+  unused, why `db:migrate:status` shows them as `NO FILE`, and how to remove
+  them safely (operations guide, "Upgrading from before 0.7.19").
+
 ### Fixed
 
 - Staff API `POST /tickets/{reference}/macro` answers 422 for a missing or

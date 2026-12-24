@@ -384,6 +384,59 @@ new migrations. The copies must be in a path set with `migrations_paths` in
 `config/database.yml`; that is how the engine tells which database they belong
 to.
 
+#### Upgrading from before 0.7.19
+
+Releases before 0.7.19 also put Escalated's migrations in the primary
+database's path. If you ran `bin/rails db:migrate`, which migrates every
+database, your primary database got an unused copy of each Escalated table and
+an Escalated row in its `schema_migrations` for each migration. From 0.7.19 the
+primary no longer lists those migrations, so `bin/rails db:migrate:status:primary`
+shows those rows as `********** NO FILE **********`, with short versions such
+as `001` and `002`.
+Escalated never reads them, and they're safe to leave. To remove them:
+
+1. Check that `config.database_connection` is set and that
+   `bin/rails db:migrate:status:support` shows Escalated's migrations as `up`.
+2. Back up the primary database.
+3. Save the script below as `tmp/escalated_primary_cleanup.rb` and run
+   `bin/rails runner tmp/escalated_primary_cleanup.rb`. It changes nothing: it
+   lists each leftover table with its row count on both databases, and the
+   `schema_migrations` versions it would delete. It only picks tables that
+   start with `table_prefix` and also exist on Escalated's database, and only
+   versions that match a migration in the gem.
+4. If a table has rows on the primary, Escalated used the primary before you
+   set `database_connection`. Copy any rows you still need to Escalated's
+   database first.
+5. Run it again with `CONFIRM=1 bin/rails runner tmp/escalated_primary_cleanup.rb`
+   to drop those tables and delete those rows, then delete the script.
+
+```ruby
+config = Escalated.configuration
+abort 'Escalated uses the primary database: nothing to clean up.' if config.database_connection.blank?
+abort 'table_prefix is blank: drop the tables by hand.' if config.table_prefix.blank?
+
+primary = ActiveRecord::Base.lease_connection
+escalated = Escalated::ApplicationRecord.lease_connection
+settings = [primary, escalated].map { |c| c.pool.db_config.configuration_hash.values_at(:host, :port, :database) }
+abort "Escalated's connection points at the primary database." if settings.uniq.size == 1
+
+tables = primary.tables.select { |t| t.start_with?(config.table_prefix) } & escalated.tables
+gem_versions = Dir[Escalated::Engine.root.join('db/migrate/*.rb')].map { |f| File.basename(f).to_i }
+versions = primary.pool.schema_migration.versions.map(&:to_i) & gem_versions
+
+rows = ->(conn, table) { conn.select_value("SELECT COUNT(*) FROM #{conn.quote_table_name(table)}") }
+tables.each { |t| puts "#{t}: #{rows.(primary, t)} rows on the primary, #{rows.(escalated, t)} on Escalated's database" }
+puts "Escalated rows in the primary's schema_migrations: #{versions.sort.join(', ')}"
+exit unless ENV['CONFIRM'] == '1'
+
+primary.disable_referential_integrity { tables.each { |t| primary.drop_table(t, force: :cascade) } }
+versions.each { |v| primary.pool.schema_migration.delete_version(v.to_s) }
+puts "Dropped #{tables.size} tables and #{versions.size} schema_migrations rows from the primary."
+```
+
+If you keep a `db/schema.rb` for the primary, run `bin/rails db:schema:dump:primary`
+afterwards so the dropped tables leave it too.
+
 Setting `database_connection` on an existing install does not move existing
 data. Migrate the tables and copy the rows across before pointing Escalated at
 the new database.

@@ -18,6 +18,7 @@ RSpec.describe 'Two-factor enforcement', type: :request do
   before do
     allow(Escalated.configuration).to receive(:notification_channels).and_return([])
     Escalated.configuration.two_factor = { cache_store: cache }
+    Escalated::ChecksTwoFactorCode::LOCAL_STORE.clear
   end
 
   after do
@@ -202,7 +203,6 @@ RSpec.describe 'Two-factor enforcement', type: :request do
 
     it 'counts per process while the cache store cannot, and still lets a valid code in' do
       freeze_time
-      Escalated::ChecksTwoFactorCode::FALLBACK_STORE.clear
       Escalated.configuration.two_factor = { cache_store: ActiveSupport::Cache::NullStore.new }
       user = create(:user, :agent)
       secret = enrol(user)
@@ -219,7 +219,24 @@ RSpec.describe 'Two-factor enforcement', type: :request do
       expect(response).to have_http_status(:see_other)
     ensure
       travel_back
-      Escalated::ChecksTwoFactorCode::FALLBACK_STORE.clear
+    end
+
+    it 'keeps the limit when the cache store starts to fail' do
+      freeze_time
+      store = ActiveSupport::Cache::MemoryStore.new
+      Escalated.configuration.two_factor = { cache_store: store }
+      user = create(:user, :agent)
+      secret = enrol(user)
+      sign_in_as(user)
+
+      4.times { post challenge, params: { code: 'abcdef' }, as: :json }
+      allow(store).to receive(:increment).and_raise(NotImplementedError)
+      post challenge, params: { code: 'abcdef' }, as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      post challenge, params: { code: code(secret) }
+      expect(response).to have_http_status(:too_many_requests)
+    ensure
+      travel_back
     end
 
     it 'throttles the verify route' do

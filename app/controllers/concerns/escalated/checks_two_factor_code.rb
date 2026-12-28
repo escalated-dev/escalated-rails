@@ -9,9 +9,9 @@ module Escalated
 
     VERIFY_LIMIT = 5
     VERIFY_WINDOW = 60
-    # Counts per process while the cache store cannot (a null store, or a
-    # cache server that is down).
-    FALLBACK_STORE = ActiveSupport::Cache::MemoryStore.new(size: 1.megabyte)
+    # Counts in this process as well, for while the cache store cannot (a null
+    # store, or a cache server that is down).
+    LOCAL_STORE = ActiveSupport::Cache::MemoryStore.new(size: 1.megabyte)
 
     # Keep the codes out of the request log, whatever the host filters.
     def process_action(*)
@@ -59,12 +59,19 @@ module Escalated
       store = (Escalated.configuration.two_factor || {}).to_h.symbolize_keys[:cache_store] || Rails.cache
       bucket = Time.current.to_i / VERIFY_WINDOW
       key = "escalated:two_factor_verify:#{escalated_current_user&.id || request.remote_ip}:#{bucket}"
-      options = { expires_in: (VERIFY_WINDOW + 5).seconds }
-      hits = store.increment(key, 1, **options) || FALLBACK_STORE.increment(key, 1, **options)
+      hits = [LOCAL_STORE, store].filter_map { |counter| two_factor_attempts(counter, key) }.max
       return if hits <= VERIFY_LIMIT
 
       response.headers['Retry-After'] = VERIFY_WINDOW.to_s
       render plain: 'Too many attempts. Please try again later.', status: :too_many_requests
+    end
+
+    # The attempts so far including this one, or nil when the store cannot count.
+    def two_factor_attempts(store, key)
+      store.increment(key, 1, expires_in: (VERIFY_WINDOW + 5).seconds)
+    rescue StandardError, NotImplementedError => e
+      Rails.logger.warn("Escalated: the two-factor cache store cannot count attempts: #{e.class}")
+      nil
     end
   end
 end

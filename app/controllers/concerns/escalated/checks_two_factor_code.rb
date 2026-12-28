@@ -1,0 +1,61 @@
+# frozen_string_literal: true
+
+module Escalated
+  # Takes the `code` or `recovery_code` of a request: at the two-factor
+  # challenge, and when a user turns two-factor off. Both count towards one
+  # limit per user.
+  module ChecksTwoFactorCode
+    extend ActiveSupport::Concern
+
+    VERIFY_LIMIT = 5
+    VERIFY_WINDOW = 60
+
+    # Keep the codes out of the request log, whatever the host filters.
+    def process_action(*)
+      filters = Array(request.get_header('action_dispatch.parameter_filter'))
+      request.set_header('action_dispatch.parameter_filter', filters + [/\A(recovery_)?code\z/])
+      super
+    end
+
+    private
+
+    def using_recovery_code?
+      params[:recovery_code].to_s.strip.present?
+    end
+
+    # Uses the code up: true when it is valid for the enrolment.
+    def consume_two_factor_code(two_factor)
+      service = Escalated::Services::TwoFactorService.new
+      if using_recovery_code?
+        recovery = params[:recovery_code].to_s
+        recovery.length <= 64 && service.use_recovery_code(two_factor, recovery)
+      else
+        code = params[:code].to_s
+        code.length <= 16 && service.verify_and_consume(two_factor, code)
+      end
+    end
+
+    def refuse_two_factor_code(action, back_to)
+      Rails.logger.info("[Escalated] Two-factor #{action} failed for user #{escalated_current_user.id}")
+      field = using_recovery_code? ? :recovery_code : :code
+      message = using_recovery_code? ? 'That recovery code is not valid.' : 'That code is not valid.'
+
+      if request.format.json? && request.headers['X-Inertia'].blank?
+        render json: { message: message, errors: { field => message } }, status: :unprocessable_content
+      else
+        redirect_to back_to, status: :see_other, inertia: { errors: { field => message } }
+      end
+    end
+
+    def throttle_verify!
+      store = (Escalated.configuration.two_factor || {}).to_h.symbolize_keys[:cache_store] || Rails.cache
+      bucket = Time.current.to_i / VERIFY_WINDOW
+      key = "escalated:two_factor_verify:#{escalated_current_user&.id || request.remote_ip}:#{bucket}"
+      hits = store.increment(key, 1, expires_in: (VERIFY_WINDOW + 5).seconds).to_i
+      return if hits <= VERIFY_LIMIT
+
+      response.headers['Retry-After'] = VERIFY_WINDOW.to_s
+      render plain: 'Too many attempts. Please try again later.', status: :too_many_requests
+    end
+  end
+end

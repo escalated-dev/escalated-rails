@@ -112,14 +112,16 @@ With `ESCALATED_TWO_FACTOR=true` (and the `068` migration run):
   `POST /support/two-factor/challenge`. Success renews the session (keeping its
   data), marks it for that user and returns to the page they asked for.
   Failure is a validation error on the field sent. Five attempts per user per
-  minute (`config.two_factor[:cache_store]`, default `Rails.cache`); then 429.
+  minute (`config.two_factor[:cache_store]`, default `Rails.cache`), shared
+  with `disable`; then 429.
 - Eight single-use recovery codes are issued at setup; a code that signs
   someone in is removed. Secrets and recovery codes are sealed at rest with a
   key derived from `secret_key_base`; enrolments stored before are read as
   they are.
 - Enrolment (`/support/admin/settings/two_factor`, and `setup`, `confirm`,
   `disable`) is open to every staff user, not only admins, and needs no
-  permission. Confirming marks the session as passed.
+  permission. Confirming marks the session as passed. `disable` takes a
+  `code` or `recovery_code`; an unfinished setup is removed without one.
 - The token API is not session-based and is not challenged.
 - Every login is challenged again: with Warden (Devise) the mark is cleared on
   sign-in and sign-out. Hosts on other authentication call

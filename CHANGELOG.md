@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- Turning two-factor off needs an authenticator or recovery code. It shares
+  the challenge's limit of five attempts a minute, and the codes are filtered
+  from the request log on both.
+- A recovery code can be used only once, also by two sign-ins at the same
+  moment.
+
+### Upgrading
+
+- Update the published UI assets together with this version. Older ones do not
+  send the code that turning two-factor off now needs.
+
 ### Docs
 
 - With Escalated on its own database, releases before 0.7.19 also ran its

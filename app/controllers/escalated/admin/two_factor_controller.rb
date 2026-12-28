@@ -7,10 +7,13 @@ module Escalated
     # user's own account, so every staff user reaches it, not only admins, and
     # it needs no permission. 404 while two-factor is switched off.
     class TwoFactorController < Escalated::ApplicationController
+      include Escalated::ChecksTwoFactorCode
+
       self.escalated_two_factor_route = :enrolment
 
       before_action :ensure_two_factor_enabled!
       before_action :require_staff!
+      before_action :throttle_verify!, only: :disable
 
       def show
         two_factor = Escalated::TwoFactor.find_by(user_id: escalated_current_user.id)
@@ -18,7 +21,8 @@ module Escalated
         render_page 'Escalated/Admin/Settings/TwoFactor', {
           enabled: two_factor&.confirmed? || false,
           pending: two_factor.present? && !two_factor.confirmed?,
-          required: Escalated::Services::TwoFactorService.required?
+          required: Escalated::Services::TwoFactorService.required?,
+          disable_requires_code: true
         }
       end
 
@@ -65,8 +69,17 @@ module Escalated
                             notice: I18n.t('escalated.admin.two_factor.enabled')
       end
 
+      # Turns two-factor off. A confirmed enrolment needs an authenticator or
+      # recovery code. One transaction, so a code is not used up when the
+      # removal fails; locked, as a pending setup may be confirmed right now.
       def disable
-        Escalated::TwoFactor.where(user_id: escalated_current_user.id).delete_all
+        removed = Escalated::TwoFactor.transaction do
+          two_factor = Escalated::TwoFactor.lock.find_by(user_id: escalated_current_user.id)
+          allowed = !two_factor&.confirmed? || consume_two_factor_code(two_factor)
+          two_factor&.delete if allowed
+          allowed
+        end
+        return refuse_two_factor_code('removal', escalated.admin_settings_two_factor_path) unless removed
 
         redirect_to escalated.admin_settings_two_factor_path, notice: I18n.t('escalated.admin.two_factor.disabled')
       end

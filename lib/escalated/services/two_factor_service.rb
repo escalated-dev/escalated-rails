@@ -52,18 +52,25 @@ module Escalated
         true
       end
 
-      # Uses a recovery code: true, and it is removed, when it matches one.
+      # Uses a recovery code: true, and it is removed, when it matches one. The
+      # codes are read again under a lock, so a code works once, also for
+      # requests at the same moment or with a copy of a removed enrolment.
       def use_recovery_code(two_factor, code)
         given = code.to_s.strip.upcase
         return false if given.empty?
 
-        codes = two_factor.recovery_codes
-        index = codes.index { |candidate| ActiveSupport::SecurityUtils.secure_compare(candidate.to_s.upcase, given) }
-        return false if index.nil?
+        table = Escalated::TwoFactor
+        used = table.transaction do
+          current = table.lock.find_by(id: two_factor.id)
+          codes = current ? current.recovery_codes : []
+          index = codes.index { |candidate| ActiveSupport::SecurityUtils.secure_compare(candidate.to_s.upcase, given) }
+          next false if index.nil?
 
-        codes.delete_at(index)
-        two_factor.update!(recovery_codes: codes)
-        true
+          codes.delete_at(index)
+          current.update!(recovery_codes: codes)
+        end
+        two_factor.reload if used
+        used
       end
 
       def generate_recovery_codes

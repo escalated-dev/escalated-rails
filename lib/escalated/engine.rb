@@ -57,6 +57,12 @@ module Escalated
       Escalated::MigrationPaths.engine_paths.each { |dir| paths << dir unless paths.expanded.include?(dir) }
     end
 
+    # Two-factor recovery codes, also in a logged URL. The short name `code` is
+    # left to the host; Escalated's own actions filter it.
+    initializer 'escalated.filter_parameters' do |app|
+      app.config.filter_parameters += [/\Arecovery_code\z/]
+    end
+
     initializer 'escalated.pundit' do
       ActiveSupport.on_load(:action_controller) do
         # Pundit policies are auto-discovered via namespace

@@ -9,6 +9,9 @@ module Escalated
 
     VERIFY_LIMIT = 5
     VERIFY_WINDOW = 60
+    # Counts per process while the cache store cannot (a null store, or a
+    # cache server that is down).
+    FALLBACK_STORE = ActiveSupport::Cache::MemoryStore.new(size: 1.megabyte)
 
     # Keep the codes out of the request log, whatever the host filters.
     def process_action(*)
@@ -19,18 +22,23 @@ module Escalated
 
     private
 
+    # From the request body only: a URL ends up in logs.
+    def submitted_two_factor_code(field)
+      request.request_parameters[field].to_s
+    end
+
     def using_recovery_code?
-      params[:recovery_code].to_s.strip.present?
+      submitted_two_factor_code(:recovery_code).strip.present?
     end
 
     # Uses the code up: true when it is valid for the enrolment.
     def consume_two_factor_code(two_factor)
       service = Escalated::Services::TwoFactorService.new
       if using_recovery_code?
-        recovery = params[:recovery_code].to_s
+        recovery = submitted_two_factor_code(:recovery_code)
         recovery.length <= 64 && service.use_recovery_code(two_factor, recovery)
       else
-        code = params[:code].to_s
+        code = submitted_two_factor_code(:code)
         code.length <= 16 && service.verify_and_consume(two_factor, code)
       end
     end
@@ -51,7 +59,8 @@ module Escalated
       store = (Escalated.configuration.two_factor || {}).to_h.symbolize_keys[:cache_store] || Rails.cache
       bucket = Time.current.to_i / VERIFY_WINDOW
       key = "escalated:two_factor_verify:#{escalated_current_user&.id || request.remote_ip}:#{bucket}"
-      hits = store.increment(key, 1, expires_in: (VERIFY_WINDOW + 5).seconds).to_i
+      options = { expires_in: (VERIFY_WINDOW + 5).seconds }
+      hits = store.increment(key, 1, **options) || FALLBACK_STORE.increment(key, 1, **options)
       return if hits <= VERIFY_LIMIT
 
       response.headers['Retry-After'] = VERIFY_WINDOW.to_s

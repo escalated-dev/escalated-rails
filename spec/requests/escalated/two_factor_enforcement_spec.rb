@@ -10,6 +10,8 @@ require 'rotp'
 # confirmed enrolment must pass Auth/TwoFactorChallenge in their session before
 # any admin or agent route, and admins can require everyone to enrol.
 RSpec.describe 'Two-factor enforcement', type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
   let(:challenge) { '/support/two-factor/challenge' }
 
@@ -180,19 +182,56 @@ RSpec.describe 'Two-factor enforcement', type: :request do
 
       expect(service.use_recovery_code(current, 'AAAA1111-BBBB2222')).to be(true)
       expect(service.use_recovery_code(stale, 'AAAA1111-BBBB2222')).to be(false)
+      # The caller's copy is up to date without another query for the row.
+      expect(current.recovery_codes).to eq(%w[CCCC3333-DDDD4444])
+      expect(current).not_to be_changed
       expect(current.reload.recovery_codes).to eq(%w[CCCC3333-DDDD4444])
 
       current.delete
       expect(service.use_recovery_code(stale, 'CCCC3333-DDDD4444')).to be(false)
     end
 
+    it 'uses a recovery code when the enrolment is removed right afterwards' do
+      user = create(:user, :agent)
+      enrol(user)
+      two_factor = Escalated::TwoFactor.find_by(user_id: user.id)
+      allow(two_factor).to receive(:reload).and_raise(ActiveRecord::RecordNotFound)
+
+      expect(Escalated::Services::TwoFactorService.new.use_recovery_code(two_factor, 'AAAA1111-BBBB2222')).to be(true)
+    end
+
+    it 'counts per process while the cache store cannot, and still lets a valid code in' do
+      freeze_time
+      Escalated::ChecksTwoFactorCode::FALLBACK_STORE.clear
+      Escalated.configuration.two_factor = { cache_store: ActiveSupport::Cache::NullStore.new }
+      user = create(:user, :agent)
+      secret = enrol(user)
+      sign_in_as(user)
+
+      4.times { post challenge, params: { code: 'abcdef' }, as: :json }
+      post challenge, params: { code: code(secret) }
+      expect(response).to have_http_status(:see_other)
+      post challenge, params: { recovery_code: 'AAAA1111-BBBB2222' }, as: :json
+      expect(response).to have_http_status(:too_many_requests)
+
+      travel 1.minute
+      post challenge, params: { recovery_code: 'AAAA1111-BBBB2222' }
+      expect(response).to have_http_status(:see_other)
+    ensure
+      travel_back
+      Escalated::ChecksTwoFactorCode::FALLBACK_STORE.clear
+    end
+
     it 'throttles the verify route' do
+      travel_to(Time.zone.local(2026, 11, 5, 10, 0, 0))
       user = create(:user, :agent)
       enrol(user)
       sign_in_as(user)
       5.times { post challenge, params: { code: '000000' }, as: :json }
       post challenge, params: { code: '000000' }, as: :json
       expect(response).to have_http_status(:too_many_requests)
+    ensure
+      travel_back
     end
 
     it 'challenges again in a new session (a new login)' do
@@ -287,11 +326,30 @@ RSpec.describe 'Two-factor enforcement', type: :request do
       end
 
       it 'shares its limit with the challenge' do
+        travel_to(Time.zone.local(2026, 11, 5, 10, 0, 0))
         3.times { post challenge, params: { code: 'abcdef' }, as: :json }
         2.times { post "#{page_path}/disable", params: { code: 'abcdef' }, as: :json }
         post "#{page_path}/disable", params: { code: code(secret) }, as: :json
         expect(response).to have_http_status(:too_many_requests)
         expect(enrolment).to be_confirmed
+      ensure
+        travel_back
+      end
+
+      it 'does not read codes from the URL, on both routes' do
+        ["#{page_path}/disable", challenge].each do |path|
+          post "#{path}?code=#{code(secret)}", as: :json
+          expect(response).to have_http_status(:unprocessable_content)
+          post "#{path}?recovery_code=AAAA1111-BBBB2222", as: :json
+          expect(response).to have_http_status(:unprocessable_content)
+        end
+        expect(enrolment.last_used_step).to be_nil
+        expect(enrolment.recovery_codes.length).to eq(2)
+      end
+
+      it 'filters recovery codes from the host log, and leaves its other parameters' do
+        env = Rails.application.env_config.merge(Rack::MockRequest.env_for('/x?recovery_code=AAAA&code=promo'))
+        expect(ActionDispatch::Request.new(env).filtered_path).to eq('/x?recovery_code=[FILTERED]&code=promo')
       end
 
       it 'does not use up the code when the removal fails' do

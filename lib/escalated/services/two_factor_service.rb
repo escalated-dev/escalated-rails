@@ -60,7 +60,7 @@ module Escalated
         return false if given.empty?
 
         table = Escalated::TwoFactor
-        used = table.transaction do
+        table.transaction do
           current = table.lock.find_by(id: two_factor.id)
           codes = current ? current.recovery_codes : []
           index = codes.index { |candidate| ActiveSupport::SecurityUtils.secure_compare(candidate.to_s.upcase, given) }
@@ -68,9 +68,10 @@ module Escalated
 
           codes.delete_at(index)
           current.update!(recovery_codes: codes)
+          two_factor[:recovery_codes] = current[:recovery_codes]
+          two_factor.clear_attribute_changes([:recovery_codes])
+          true
         end
-        two_factor.reload if used
-        used
       end
 
       def generate_recovery_codes

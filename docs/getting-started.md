@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- `@escalated-dev/escalated` 0.12.14 or later for the shared agent and admin pages
+- `@escalated-dev/escalated` 0.12.16 or later for the shared agent and admin pages
 - Ruby 3.2+
 - Rails 8.0+
 - Node.js 18+ (for frontend assets)

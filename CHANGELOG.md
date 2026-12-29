@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.20] - 2026-12-29
+
 ### Security
 
 - The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
@@ -14,11 +16,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   from the request log on both.
 - A recovery code can be used only once, also by two sign-ins at the same
   moment.
-
-### Upgrading
-
-- Update the published UI assets together with this version. Older ones do not
-  send the code that turning two-factor off now needs.
 
 ### Docs
 
@@ -43,6 +40,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   quoted-printable or base64 bodies give the right text, a text attachment
   no longer replaces the body, and an HTML-only message uses its HTML part
   instead of the raw MIME source.
+
+### Upgrading
+
+- Update the published UI assets together with this version. Older ones do not
+  send the code that turning two-factor off now needs.
 
 ## [0.7.19] - 2026-12-20
 

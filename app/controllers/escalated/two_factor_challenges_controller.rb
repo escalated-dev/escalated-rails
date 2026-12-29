@@ -6,8 +6,7 @@ module Escalated
   # Auth/TwoFactorChallenge page and checks a TOTP or recovery code. 404 while
   # two-factor is switched off.
   class TwoFactorChallengesController < Escalated::ApplicationController
-    VERIFY_LIMIT = 5
-    VERIFY_WINDOW = 60
+    include Escalated::ChecksTwoFactorCode
 
     self.escalated_two_factor_route = :challenge
 
@@ -29,9 +28,9 @@ module Escalated
     def create
       return redirect_to(intended_or_home, status: :see_other) if enrolment.nil?
 
-      recovery = params[:recovery_code].to_s
-      using_recovery = recovery.strip.present?
-      return refuse(using_recovery) unless passes?(using_recovery, recovery)
+      unless consume_two_factor_code(enrolment)
+        return refuse_two_factor_code('challenge', escalated.two_factor_challenge_path)
+      end
 
       intended = Escalated::Support::TwoFactorSession.take_intended(session)
       renew_session
@@ -45,43 +44,11 @@ module Escalated
       @enrolment ||= Escalated::Services::TwoFactorService.confirmed_for(escalated_current_user)
     end
 
-    def passes?(using_recovery, recovery)
-      service = Escalated::Services::TwoFactorService.new
-      if using_recovery
-        recovery.length <= 64 && service.use_recovery_code(enrolment, recovery)
-      else
-        params[:code].to_s.length <= 16 && service.verify_and_consume(enrolment, params[:code].to_s)
-      end
-    end
-
     # A new session id, keeping the session's data (the host's login with it).
     def renew_session
       kept = session.to_hash.except('session_id', '_csrf_token')
       reset_session
       kept.each { |key, value| session[key] = value }
-    end
-
-    def refuse(using_recovery)
-      Rails.logger.info("[Escalated] Two-factor challenge failed for user #{escalated_current_user.id}")
-      field = using_recovery ? :recovery_code : :code
-      message = using_recovery ? 'That recovery code is not valid.' : 'That code is not valid.'
-
-      if request.format.json? && request.headers['X-Inertia'].blank?
-        render json: { message: message, errors: { field => message } }, status: :unprocessable_content
-      else
-        redirect_to escalated.two_factor_challenge_path, status: :see_other, inertia: { errors: { field => message } }
-      end
-    end
-
-    def throttle_verify!
-      store = (Escalated.configuration.two_factor || {}).to_h.symbolize_keys[:cache_store] || Rails.cache
-      bucket = Time.current.to_i / VERIFY_WINDOW
-      key = "escalated:two_factor_verify:#{escalated_current_user&.id || request.remote_ip}:#{bucket}"
-      hits = store.increment(key, 1, expires_in: (VERIFY_WINDOW + 5).seconds).to_i
-      return if hits <= VERIFY_LIMIT
-
-      response.headers['Retry-After'] = VERIFY_WINDOW.to_s
-      render plain: 'Too many attempts. Please try again later.', status: :too_many_requests
     end
 
     def intended_or_home

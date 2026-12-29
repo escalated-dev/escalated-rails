@@ -9,6 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Security
 
 - The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
+- Turning two-factor off needs an authenticator or recovery code. It shares
+  the challenge's limit of five attempts a minute, and the codes are filtered
+  from the request log on both.
+- A recovery code can be used only once, also by two sign-ins at the same
+  moment.
+
+### Upgrading
+
+- Update the published UI assets together with this version. Older ones do not
+  send the code that turning two-factor off now needs.
 
 ### Docs
 

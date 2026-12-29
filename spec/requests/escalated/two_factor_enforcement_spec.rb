@@ -10,12 +10,15 @@ require 'rotp'
 # confirmed enrolment must pass Auth/TwoFactorChallenge in their session before
 # any admin or agent route, and admins can require everyone to enrol.
 RSpec.describe 'Two-factor enforcement', type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:cache) { ActiveSupport::Cache::MemoryStore.new }
   let(:challenge) { '/support/two-factor/challenge' }
 
   before do
     allow(Escalated.configuration).to receive(:notification_channels).and_return([])
     Escalated.configuration.two_factor = { cache_store: cache }
+    Escalated::ChecksTwoFactorCode::LOCAL_STORE.clear
   end
 
   after do
@@ -172,13 +175,80 @@ RSpec.describe 'Two-factor enforcement', type: :request do
       expect(Escalated::TwoFactor.find_by(user_id: user.id).recovery_codes).to eq(%w[CCCC3333-DDDD4444])
     end
 
+    it 'refuses a recovery code for a copy read before it was used or the enrolment removed' do
+      user = create(:user, :agent)
+      enrol(user)
+      service = Escalated::Services::TwoFactorService.new
+      current, stale = Array.new(2) { Escalated::TwoFactor.find_by(user_id: user.id) }
+
+      expect(service.use_recovery_code(current, 'AAAA1111-BBBB2222')).to be(true)
+      expect(service.use_recovery_code(stale, 'AAAA1111-BBBB2222')).to be(false)
+      # The caller's copy is up to date without another query for the row.
+      expect(current.recovery_codes).to eq(%w[CCCC3333-DDDD4444])
+      expect(current).not_to be_changed
+      expect(current.reload.recovery_codes).to eq(%w[CCCC3333-DDDD4444])
+
+      current.delete
+      expect(service.use_recovery_code(stale, 'CCCC3333-DDDD4444')).to be(false)
+    end
+
+    it 'uses a recovery code when the enrolment is removed right afterwards' do
+      user = create(:user, :agent)
+      enrol(user)
+      two_factor = Escalated::TwoFactor.find_by(user_id: user.id)
+      allow(two_factor).to receive(:reload).and_raise(ActiveRecord::RecordNotFound)
+
+      expect(Escalated::Services::TwoFactorService.new.use_recovery_code(two_factor, 'AAAA1111-BBBB2222')).to be(true)
+    end
+
+    it 'counts per process while the cache store cannot, and still lets a valid code in' do
+      freeze_time
+      Escalated.configuration.two_factor = { cache_store: ActiveSupport::Cache::NullStore.new }
+      user = create(:user, :agent)
+      secret = enrol(user)
+      sign_in_as(user)
+
+      4.times { post challenge, params: { code: 'abcdef' }, as: :json }
+      post challenge, params: { code: code(secret) }
+      expect(response).to have_http_status(:see_other)
+      post challenge, params: { recovery_code: 'AAAA1111-BBBB2222' }, as: :json
+      expect(response).to have_http_status(:too_many_requests)
+
+      travel 1.minute
+      post challenge, params: { recovery_code: 'AAAA1111-BBBB2222' }
+      expect(response).to have_http_status(:see_other)
+    ensure
+      travel_back
+    end
+
+    it 'keeps the limit when the cache store starts to fail' do
+      freeze_time
+      store = ActiveSupport::Cache::MemoryStore.new
+      Escalated.configuration.two_factor = { cache_store: store }
+      user = create(:user, :agent)
+      secret = enrol(user)
+      sign_in_as(user)
+
+      4.times { post challenge, params: { code: 'abcdef' }, as: :json }
+      allow(store).to receive(:increment).and_raise(NotImplementedError)
+      post challenge, params: { code: 'abcdef' }, as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      post challenge, params: { code: code(secret) }
+      expect(response).to have_http_status(:too_many_requests)
+    ensure
+      travel_back
+    end
+
     it 'throttles the verify route' do
+      travel_to(Time.zone.local(2026, 11, 5, 10, 0, 0))
       user = create(:user, :agent)
       enrol(user)
       sign_in_as(user)
       5.times { post challenge, params: { code: '000000' }, as: :json }
       post challenge, params: { code: '000000' }, as: :json
       expect(response).to have_http_status(:too_many_requests)
+    ensure
+      travel_back
     end
 
     it 'challenges again in a new session (a new login)' do
@@ -215,6 +285,113 @@ RSpec.describe 'Two-factor enforcement', type: :request do
       post '/support/admin/settings/two_factor/disable'
       expect(response).to redirect_to(challenge)
       expect(Escalated::TwoFactor.where(user_id: user.id)).to exist
+    end
+
+    describe 'turning it off' do
+      let(:user) { create(:user, :agent) }
+      let!(:secret) { enrol(user) }
+      let(:enrolment) { Escalated::TwoFactor.find_by(user_id: user.id) }
+      let(:page_path) { '/support/admin/settings/two_factor' }
+
+      # The session has passed the challenge, which is not enough by itself.
+      before do
+        sign_in_as(user)
+        allow(Escalated::Support::TwoFactorSession).to receive(:passed?).and_return(true)
+      end
+
+      it 'tells the page that a code is needed' do
+        get page_path
+        expect(page['props']).to include('enabled' => true, 'disable_requires_code' => true)
+      end
+
+      it 'is refused without a code, on both paths' do
+        %w[two_factor two-factor].each do |path|
+          post "/support/admin/settings/#{path}/disable"
+          expect(response).to redirect_to(page_path)
+          expect(enrolment).to be_confirmed
+        end
+        get page_path
+        expect(page.dig('props', 'errors')).to eq('code' => 'That code is not valid.')
+      end
+
+      it 'is refused with a wrong code or one that is not text' do
+        [{ code: 'abcdef' }, { code: ['1'] }, { recovery_code: 'EEEE5555-FFFF6666' },
+         { recovery_code: { a: '1' } }].each do |data|
+          post "#{page_path}/disable", params: data, as: :json
+          expect(response).to have_http_status(:unprocessable_content)
+          expect(response.parsed_body['errors'].keys).to eq([data.keys.first.to_s])
+        end
+        expect(enrolment.recovery_codes.length).to eq(2)
+      end
+
+      it 'takes an authenticator code or a recovery code' do
+        post "#{page_path}/disable", params: { code: code(secret) }
+        expect(response).to redirect_to(page_path)
+        expect(Escalated::TwoFactor.where(user_id: user.id)).not_to exist
+
+        enrol(user)
+        post "#{page_path}/disable", params: { recovery_code: 'cccc3333-dddd4444' }
+        expect(Escalated::TwoFactor.where(user_id: user.id)).not_to exist
+      end
+
+      it 'refuses a code that passed the challenge' do
+        once = code(secret)
+        post challenge, params: { code: once }
+        post "#{page_path}/disable", params: { code: once }, as: :json
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(enrolment).to be_confirmed
+      end
+
+      it 'shares its limit with the challenge' do
+        travel_to(Time.zone.local(2026, 11, 5, 10, 0, 0))
+        3.times { post challenge, params: { code: 'abcdef' }, as: :json }
+        2.times { post "#{page_path}/disable", params: { code: 'abcdef' }, as: :json }
+        post "#{page_path}/disable", params: { code: code(secret) }, as: :json
+        expect(response).to have_http_status(:too_many_requests)
+        expect(enrolment).to be_confirmed
+      ensure
+        travel_back
+      end
+
+      it 'does not read codes from the URL, on both routes' do
+        ["#{page_path}/disable", challenge].each do |path|
+          post "#{path}?code=#{code(secret)}", as: :json
+          expect(response).to have_http_status(:unprocessable_content)
+          post "#{path}?recovery_code=AAAA1111-BBBB2222", as: :json
+          expect(response).to have_http_status(:unprocessable_content)
+        end
+        expect(enrolment.last_used_step).to be_nil
+        expect(enrolment.recovery_codes.length).to eq(2)
+      end
+
+      it 'filters recovery codes from the host log, and leaves its other parameters' do
+        env = Rails.application.env_config.merge(Rack::MockRequest.env_for('/x?recovery_code=AAAA&code=promo'))
+        expect(ActionDispatch::Request.new(env).filtered_path).to eq('/x?recovery_code=[FILTERED]&code=promo')
+      end
+
+      it 'does not use up the code when the removal fails' do
+        # rubocop:disable-next RSpec/AnyInstance
+        allow_any_instance_of(Escalated::TwoFactor).to receive(:delete).and_raise('stopped')
+        post "#{page_path}/disable", params: { recovery_code: 'AAAA1111-BBBB2222' }
+        expect(response).to have_http_status(:internal_server_error)
+        expect(enrolment.recovery_codes.length).to eq(2)
+      end
+
+      it 'keeps the codes out of the request log' do
+        logged = []
+        log = ->(event) { logged << event.payload[:params].slice('code', 'recovery_code', 'other') }
+        ActiveSupport::Notifications.subscribed(log, 'process_action.action_controller') do
+          post "#{page_path}/disable", params: { code: 'abcdef', other: 'kept' }
+          post challenge, params: { recovery_code: 'EEEE5555-FFFF6666' }
+        end
+        expect(logged).to eq([{ 'code' => '[FILTERED]', 'other' => 'kept' }, { 'recovery_code' => '[FILTERED]' }])
+      end
+
+      it 'removes an unfinished setup without a code' do
+        enrolment.update!(confirmed_at: nil)
+        post "#{page_path}/disable"
+        expect(Escalated::TwoFactor.where(user_id: user.id)).not_to exist
+      end
     end
 
     it 'lets an agent who is not an admin enrol, with the secret sealed at rest' do

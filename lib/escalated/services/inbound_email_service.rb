@@ -381,7 +381,7 @@ module Escalated
             ticket = Escalated::Ticket.create!(attrs)
 
             # Dispatch notifications manually since we bypassed TicketService.create
-            NotificationService.after_commit { NotificationService.dispatch(:ticket_created, ticket: ticket) }
+            NotificationService.dispatch_after_commit(:ticket_created, ticket: ticket)
           end
 
           store_attachments(ticket, message.attachments, retry_later: retry_later)

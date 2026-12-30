@@ -31,7 +31,7 @@ module Escalated
           if Escalated.configuration.notification_channels.include?(:email) && !ticket.try(:is_live_chat)
             announce { Escalated::TicketMailer.new_ticket(ticket).deliver_later }
           end
-          announce { NotificationService.dispatch(:ticket_created, ticket: ticket) }
+          NotificationService.dispatch_after_commit(:ticket_created, ticket: ticket)
           announce { Escalated::Broadcasting.ticket_created(ticket) }
         end
 
@@ -50,10 +50,8 @@ module Escalated
             announce { Escalated::TicketMailer.status_changed(result).deliver_later }
             announce { Escalated::TicketMailer.ticket_resolved(result).deliver_later } if new_status.to_s == 'resolved'
           end
-          announce do
-            NotificationService.dispatch(:status_changed, ticket: result, status: new_status,
-                                                          old_status: old_status, actor: actor)
-          end
+          NotificationService.dispatch_after_commit(:status_changed, ticket: result, status: new_status,
+                                                                     old_status: old_status, actor: actor)
           announce { Escalated::Broadcasting.ticket_status_changed(result, old_status, new_status) }
 
           result
@@ -105,7 +103,7 @@ module Escalated
              Escalated.configuration.notification_channels.include?(:email)
             announce { Escalated::TicketMailer.reply_received(ticket, reply).deliver_later }
           end
-          announce { NotificationService.dispatch(:reply_added, ticket: ticket, reply: reply) }
+          NotificationService.dispatch_after_commit(:reply_added, ticket: ticket, reply: reply)
           announce { Escalated::Broadcasting.reply_created(ticket, reply) }
 
           reply

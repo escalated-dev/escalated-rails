@@ -32,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - With roles and permissions on, applying a macro needs the permission of each
   of its actions, such as `ticket.close` for one that closes the ticket. A
   macro refused by the checks made before its first action changes nothing.
+- The permission to close tickets is also needed when a status change names a
+  closing status by its number.
 - CSV exports write text that a spreadsheet would read as a formula as text.
 - Inbound mail whose From header does not name exactly one address is not
   attributed to a user.
@@ -47,8 +49,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A chat that two agents accept at the same moment goes to one of them. The
   other gets a 422.
 - Webhooks, broadcasts and mail about a ticket or reply made from an email go out
-  only once it is saved, and one that fails does not stop the others. In synced
-  mode, so does every event for the cloud.
+  only once it is saved, and one that fails, or an attachment that cannot be
+  uploaded, does not stop the others. In synced mode, so does every event for the
+  cloud.
 - Mail read over IMAP without an address in its To header, such as a blind copy,
   uses the address it was delivered to.
 - A chat transferred to an agent and a department at once goes only to an agent

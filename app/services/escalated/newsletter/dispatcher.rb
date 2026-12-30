@@ -24,7 +24,9 @@ module Escalated
           # A long batch may run into the next minute or beside another run.
           break if rate_limit_remaining <= 0
 
-          dispatch_one(Escalated::NewsletterDelivery.find(id)) if claim(id)
+          # Gone when its contact was deleted meanwhile.
+          delivery = Escalated::NewsletterDelivery.find_by(id: id) if claim(id)
+          dispatch_one(delivery) if delivery
         end
 
         check_auto_pause_across_active_newsletters

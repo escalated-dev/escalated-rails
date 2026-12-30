@@ -230,8 +230,10 @@ module Escalated
         end
       end
 
+      # Read as the ticket will read it: the enum also takes its numbers.
       def closing(status)
-        CLOSING_STATUSES.include?(status.to_s) ? %w[ticket.close] : []
+        status = Escalated::Ticket.type_for_attribute(:status).cast(status)
+        CLOSING_STATUSES.include?(status) ? %w[ticket.close] : []
       end
     end
   end

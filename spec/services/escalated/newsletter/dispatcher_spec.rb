@@ -60,6 +60,18 @@ RSpec.describe Escalated::Newsletter::Dispatcher do
     expect([first, second].map { |delivery| delivery.reload.status }).to eq(%w[sent pending])
   end
 
+  it 'skips a delivery that is deleted once it is claimed' do
+    first, second = create_list(:escalated_newsletter_delivery, 2, newsletter: newsletter, status: 'pending')
+    allow(dispatcher).to receive(:claim).and_wrap_original do |original, id|
+      original.call(id).tap { Escalated::NewsletterDelivery.where(id: first.id).delete_all }
+    end
+
+    dispatcher.dispatch_batch
+
+    expect(second.reload.status).to eq('sent')
+    expect(newsletter.reload.status).to eq('sent')
+  end
+
   it 'respects batch size and finalizes completed newsletters' do
     allow(Escalated.configuration).to receive(:newsletter_batch_size).and_return(2)
     create_list(:escalated_newsletter_delivery, 5, newsletter: newsletter, status: 'pending')

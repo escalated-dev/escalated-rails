@@ -109,6 +109,39 @@ RSpec.describe Escalated::Services::InboundEmailService do
     expect(Escalated::Broadcasting).to have_received(:reply_created)
   end
 
+  it 'announces a ticket whose attachment cannot be uploaded' do
+    allow(ActiveStorage::Blob.service).to receive(:upload).and_raise(Errno::ECONNREFUSED)
+    allow(Escalated::Services::NotificationService).to receive(:dispatch)
+
+    expect(process(message(attachments: [{ filename: 'a.txt', content_type: 'text/plain', data: 'text' }])))
+      .to be_processed
+    expect(Escalated::Services::NotificationService).to have_received(:dispatch).with(:ticket_created, anything)
+    expect(Escalated::Ticket.sole.attachments).to be_empty
+  end
+
+  it 'shows workflows, webhooks and plugins the ticket as it was when the reply came' do
+    Escalated::Services::WorkflowSubscriber.subscribe!
+    ticket = create(:escalated_ticket, requester: requester, status: :resolved)
+    resolved = { 'all' => [{ 'field' => 'status', 'value' => 'resolved' }] }
+    [%w[change_priority urgent], %w[set_type incident]].each do |type, value|
+      create(:escalated_workflow, trigger_event: 'reply.created', conditions: resolved,
+                                  actions: [{ 'type' => type, 'value' => value }])
+    end
+    create(:escalated_workflow, trigger_event: 'reply.created', actions: [{ 'type' => 'set_type', 'value' => 'task' }],
+                                conditions: { 'all' => [{ 'field' => 'priority', 'value' => 'low' }] })
+    seen = []
+    allow(Escalated::Services::WebhookDispatcher).to receive(:events_for) { |event, _| [event.to_s] }
+    allow(Escalated::Services::WebhookDispatcher).to receive(:new)
+      .and_return(instance_double(Escalated::Services::WebhookDispatcher).tap do |dispatcher|
+        allow(dispatcher).to receive(:dispatch_later) { |name, data| seen << [name, data.dig('ticket', 'status')] }
+      end)
+
+    process(message(subject: "RE: [#{ticket.reference}] Question"))
+
+    expect(seen).to include(%w[reply_added resolved], %w[status_changed reopened])
+    expect(ticket.reload).to have_attributes(status: 'reopened', priority: 'urgent', ticket_type: 'incident')
+  end
+
   describe 'a redelivered message' do
     it 'returns the existing record instead of raising, and opens one ticket' do
       msg = message(message_id: '<redelivered@mail.example.net>')

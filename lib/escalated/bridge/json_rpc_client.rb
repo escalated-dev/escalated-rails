@@ -108,18 +108,19 @@ module Escalated
       def read_line(timeout_seconds)
         deadline = monotonic_now + timeout_seconds
 
-        until (ending = @buffer.index("\n"))
-          if @buffer.bytesize > MAX_MESSAGE_SIZE
-            @buffer.clear
-            raise 'JSON-RPC message exceeds maximum size of 10 MB'
-          end
-          return '' unless @stdout.wait_readable([deadline - monotonic_now, 0].max)
+        until (ending = @buffer.index("\n")) || @buffer.bytesize > MAX_MESSAGE_SIZE
+          remaining = deadline - monotonic_now
+          return '' unless remaining.positive? && @stdout.wait_readable(remaining)
 
           # Never waits: it returns what is there.
           @buffer << @stdout.readpartial(READ_SIZE)
         end
 
-        @buffer.slice!(0..ending).force_encoding(Encoding::UTF_8).chomp
+        # Without an ending, all of it.
+        line = @buffer.slice!(0..ending)
+        raise 'JSON-RPC message exceeds maximum size of 10 MB' if line.bytesize > MAX_MESSAGE_SIZE
+
+        line.force_encoding(Encoding::UTF_8).chomp
       rescue EOFError
         nil
       end

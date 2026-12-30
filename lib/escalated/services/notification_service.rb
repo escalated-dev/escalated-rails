@@ -23,6 +23,15 @@ module Escalated
           deferred = true
         end
 
+        # dispatch after the commit. Webhooks, plugins and the conditions of
+        # workflows still get the ticket as it is now, as :ticket_at_event.
+        def dispatch_after_commit(event, payload)
+          at_event = nil
+          after_commit { dispatch(event, at_event ? payload.merge(ticket_at_event: at_event) : payload) }
+          ticket = payload[:ticket]
+          at_event = ticket.class.instantiate(ticket.attributes_for_database) if ticket.is_a?(Escalated::Ticket)
+        end
+
         def dispatch(event, payload = {})
           # Suppress all notifications during a bulk import to avoid triggering
           # SLA timers, automations, and outbound emails for imported records.
@@ -33,7 +42,7 @@ module Escalated
           notify_followers(event, payload) if should_notify_followers?(event)
           instrument_event(event, payload)
           fire_hooks(event, payload)
-          PluginActions.deliver(event, payload)
+          PluginActions.deliver(event, payload.merge(ticket: payload[:ticket_at_event] || payload[:ticket]))
           # The agents' in-app notifications (ADR 2026-11-05-agent-panel-data).
           AgentNotificationFeed.deliver(event, payload)
         end
@@ -104,7 +113,7 @@ module Escalated
           }
 
           if payload[:ticket]
-            ticket = payload[:ticket]
+            ticket = payload[:ticket_at_event] || payload[:ticket]
             data[:data][:ticket] = {
               id: ticket.respond_to?(:id) ? ticket.id : nil,
               reference: ticket.respond_to?(:reference) ? ticket.reference : nil,

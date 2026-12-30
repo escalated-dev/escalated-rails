@@ -48,6 +48,29 @@ RSpec.describe Escalated::Bridge::JsonRpcClient do
     [sent, host, answers, runtime].each(&:close)
   end
 
+  it 'stops at the deadline while an unfinished line keeps coming' do
+    sent, host = IO.pipe
+    answers = instance_double(IO, wait_readable: true)
+    allow(answers).to receive(:readpartial) { +'x' }
+
+    expect { Timeout.timeout(5) { described_class.new(host, answers).call('endpoint', {}, 0.05, nil) } }
+      .to raise_error(/JSON-RPC timeout/)
+  ensure
+    [sent, host].each(&:close)
+  end
+
+  it 'refuses a finished line over the size limit, but not what follows it' do
+    stub_const("#{described_class}::MAX_MESSAGE_SIZE", 10)
+    answers, runtime = IO.pipe
+    client = described_class.new(nil, answers)
+    runtime.write("#{'x' * 11}\nshort\n")
+
+    expect { client.read_line(5) }.to raise_error(/maximum size/)
+    expect(client.read_line(5)).to eq('short')
+  ensure
+    [answers, runtime].each(&:close)
+  end
+
   it 'serves a callback of an outer call in its own context while a nested call waits' do
     sent, host = IO.pipe
     answers, runtime = IO.pipe

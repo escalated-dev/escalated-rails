@@ -51,13 +51,17 @@ module Escalated
 
         # Stores raw bytes, such as an inbound mail attachment. The caller
         # checks the limits first (InboundEmailService#store_attachments).
+        # The upload is done here, not after the commit, where a failure would
+        # keep the announcements of the ticket or reply from going out.
         def store_content(attachable, data, filename:, content_type:)
           attachment = attachable.attachments.create!(
             filename: filename,
             content_type: content_type,
             byte_size: data.bytesize
           )
-          attachment.file.attach(io: StringIO.new(data), filename: filename, content_type: content_type)
+          attachment.file.attach(
+            ActiveStorage::Blob.create_and_upload!(io: StringIO.new(data), filename: filename, content_type: content_type)
+          )
           attachment
         end
 

@@ -63,13 +63,17 @@ module Escalated
     private
 
     def process_workflow(workflow, ticket, event_name, context)
-      matched = evaluate_conditions(workflow.conditions, ticket)
+      at_event = context[:ticket_at_event] || ticket
+      matched = evaluate_conditions(workflow.conditions, at_event)
       unless matched
         log_execution(workflow, ticket, event_name, 'skipped', [])
         return
       end
 
+      before = ticket.attributes
       executed_actions = execute_actions(workflow, ticket, context)
+      # The next workflow sees what this one changed.
+      at_event.assign_attributes(ticket.attributes.reject { |name, value| before[name] == value })
       log_execution(workflow, ticket, event_name, 'success', executed_actions)
     rescue StandardError => e
       log_execution(workflow, ticket, event_name, 'failure', [], e.message)

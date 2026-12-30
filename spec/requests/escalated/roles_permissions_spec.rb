@@ -197,6 +197,18 @@ RSpec.describe 'Roles & permissions enforcement', type: :request do
       expect(ticket.reload.status).to eq('resolved')
     end
 
+    it 'needs ticket.close for the number of a closing status too, alone and in bulk' do
+      ticket = create(:escalated_ticket)
+      sign_in_as(staff(:agent, %w[ticket.view ticket.edit]))
+
+      closed = Escalated::Ticket.statuses[:closed]
+      post "/support/agent/tickets/#{ticket.id}/status", params: { status: closed }, as: :json
+      expect(response).to have_http_status(:forbidden)
+      post '/support/agent/tickets/bulk', params: { ticket_ids: [ticket.id], action: 'status', value: closed }, as: :json
+      expect(response).to have_http_status(:forbidden)
+      expect(ticket.reload.status).to eq('open')
+    end
+
     it 'checks each bulk action against its own permission' do
       agent = staff(:agent, 'light_agent')
       ticket = create(:escalated_ticket)

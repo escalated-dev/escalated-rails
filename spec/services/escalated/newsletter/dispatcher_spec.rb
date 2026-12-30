@@ -62,11 +62,12 @@ RSpec.describe Escalated::Newsletter::Dispatcher do
 
   it 'skips a delivery that is deleted once it is claimed' do
     first, second = create_list(:escalated_newsletter_delivery, 2, newsletter: newsletter, status: 'pending')
-    allow(dispatcher).to receive(:claim).and_wrap_original do |original, id|
+    run = described_class.new(renderer: renderer)
+    allow(run).to receive(:claim).and_wrap_original do |original, id|
       original.call(id).tap { Escalated::NewsletterDelivery.where(id: first.id).delete_all }
     end
 
-    dispatcher.dispatch_batch
+    run.dispatch_batch
 
     expect(second.reload.status).to eq('sent')
     expect(newsletter.reload.status).to eq('sent')

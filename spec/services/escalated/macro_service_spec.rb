@@ -27,7 +27,8 @@ RSpec.describe Escalated::Services::MacroService do
   it 'needs the permission of each action and changes nothing without it' do
     grant('ticket.view', 'ticket.edit', 'macro.view')
 
-    [%w[status resolved], ['status', Escalated::Ticket.statuses[:closed]], ['assign', agent.id], %w[reply Hi], %w[note Hi]].each do |action|
+    closed = Escalated::Ticket.statuses[:closed]
+    [%w[status resolved], ['status', closed], ['assign', agent.id], %w[reply Hi], %w[note Hi]].each do |action|
       expect { described_class.apply(macro(%w[priority high], action), ticket, actor: agent) }
         .to raise_error(Escalated::AccessControl::PermissionDenied), action.first
     end

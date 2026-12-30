@@ -204,7 +204,8 @@ RSpec.describe 'Roles & permissions enforcement', type: :request do
       closed = Escalated::Ticket.statuses[:closed]
       post "/support/agent/tickets/#{ticket.id}/status", params: { status: closed }, as: :json
       expect(response).to have_http_status(:forbidden)
-      post '/support/agent/tickets/bulk', params: { ticket_ids: [ticket.id], action: 'status', value: closed }, as: :json
+      post '/support/agent/tickets/bulk', params: { ticket_ids: [ticket.id], action: 'status', value: closed },
+                                          as: :json
       expect(response).to have_http_status(:forbidden)
       expect(ticket.reload.status).to eq('open')
     end

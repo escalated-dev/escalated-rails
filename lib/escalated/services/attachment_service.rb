@@ -59,9 +59,9 @@ module Escalated
             content_type: content_type,
             byte_size: data.bytesize
           )
-          attachment.file.attach(
-            ActiveStorage::Blob.create_and_upload!(io: StringIO.new(data), filename: filename, content_type: content_type)
-          )
+          blob = ActiveStorage::Blob.create_and_upload!(io: StringIO.new(data), filename: filename,
+                                                        content_type: content_type)
+          attachment.file.attach(blob)
           attachment
         end
 

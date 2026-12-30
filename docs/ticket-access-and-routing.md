@@ -60,6 +60,6 @@ Automatic assignments, chat assignments and mail recipients are checked for
 ticket access. Restricted agents cannot join broad AgentChannel streams;
 they can use authorized TicketChannel/ChatChannel streams and scoped HTTP
 polling. Ticket and chat streams recheck access before each delivery. Anonymous
-chat subscriptions supply the private customer session identifier as `session`
-when restrictions are enabled. Host integrations must not expose shared raw
+chat subscriptions always supply the private customer session identifier as
+`session`; without it they are refused. Host integrations must not expose shared raw
 broadcast streams directly to restricted agents.

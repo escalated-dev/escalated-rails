@@ -72,7 +72,7 @@ RSpec.describe 'Escalated Action Cable channels' do # rubocop:disable RSpec/Desc
 
   it 'keeps an internal note and staff ids off the visitor side of a chat' do
     chat
-    visitor = subscribe(Escalated::ChatChannel, nil, ticket_id: ticket.id)
+    visitor = subscribe(Escalated::ChatChannel, nil, ticket_id: ticket.id, session: chat.customer_session_id)
 
     Escalated::Services::ChatSessionService.send_message(chat, body: 'secret', author: agent, is_internal: true)
     Escalated::Services::ChatSessionService.send_message(chat, body: 'Hello', author: agent)
@@ -82,6 +82,12 @@ RSpec.describe 'Escalated Action Cable channels' do # rubocop:disable RSpec/Desc
     expect(message).to include('body' => 'Hello', 'author' => { 'id' => nil, 'name' => 'Alex Agent' })
     expect(message).not_to have_key('customer_session_id')
     expect(assigned).not_to have_key('agent_id')
+  end
+
+  it 'refuses a visitor who does not hold the chat session' do
+    [{}, { session: 'guess' }].each do |params|
+      expect(subscribe(Escalated::ChatChannel, nil, ticket_id: ticket.id, **params).send(:subscription_rejected?)).to be_truthy
+    end
   end
 
   it 'gives staff the whole message, internal notes included' do

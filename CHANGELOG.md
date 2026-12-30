@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SSO refuses an email that several users have, in different letter case.
 - Requesters receive only the public fields of live ticket and chat events:
   no internal notes, staff ids or staff email addresses.
+- A chat channel subscription without a signed-in user needs the visitor's
+  private session identifier as `session`, whatever the visibility settings.
+  Without it the subscription is refused.
 - With two-factor on, staff join the live channels only after they have passed
   it in their session.
 - API tokens can be given only to staff and, with roles and permissions on, not

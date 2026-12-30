@@ -181,8 +181,8 @@ module Escalated
     end
 
     def chat_allowed?(user, ticket, guest_session = nil)
-      return true unless restrictions_enabled?
-      return Escalated::TicketPolicy.new(user, ticket).show? if user
+      return !restrictions_enabled? || Escalated::TicketPolicy.new(user, ticket).show? if user
+      # A ticket id can be guessed; the visitor's private session token cannot.
       return false if guest_session.blank?
 
       with_actor(nil) do

@@ -68,6 +68,24 @@ RSpec.describe Escalated::Services::InboundEmailService do
     expect(Escalated::Ticket.count).to eq(1)
   end
 
+  it 'announces a ticket only once it is saved' do
+    dispatched = []
+    allow(Escalated::Services::NotificationService).to receive(:dispatch) { |event, _| dispatched << event }
+    allow(described_class).to receive(:store_attachments).and_raise(ActiveRecord::Deadlocked)
+
+    # First as a guest, then as a known user.
+    2.times do |attempt|
+      requester if attempt == 1
+      expect { described_class.process(message, adapter_name: 'imap', retry_later: true) }
+        .to raise_error(ActiveRecord::Deadlocked)
+    end
+    expect(dispatched).to be_empty
+
+    allow(described_class).to receive(:store_attachments)
+    process(message)
+    expect(dispatched).to eq([:ticket_created])
+  end
+
   describe 'a redelivered message' do
     it 'returns the existing record instead of raising, and opens one ticket' do
       msg = message(message_id: '<redelivered@mail.example.net>')

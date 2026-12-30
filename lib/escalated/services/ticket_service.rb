@@ -28,12 +28,14 @@ module Escalated
         # The new-ticket mail, the `ticket_created` event (workflows, webhooks,
         # follower notifications) and the broadcast.
         def announce_created(ticket)
-          if Escalated.configuration.notification_channels.include?(:email) && !ticket.try(:is_live_chat)
-            Escalated::TicketMailer.new_ticket(ticket).deliver_later
-          end
+          NotificationService.after_commit do
+            if Escalated.configuration.notification_channels.include?(:email) && !ticket.try(:is_live_chat)
+              Escalated::TicketMailer.new_ticket(ticket).deliver_later
+            end
 
-          Services::NotificationService.dispatch(:ticket_created, ticket: ticket)
-          Escalated::Broadcasting.ticket_created(ticket)
+            Services::NotificationService.dispatch(:ticket_created, ticket: ticket)
+            Escalated::Broadcasting.ticket_created(ticket)
+          end
         end
 
         def update(ticket, params, actor:)
@@ -47,17 +49,19 @@ module Escalated
           old_status = ticket.status
           result = driver.transition_status(ticket, new_status, actor: actor, note: note)
 
-          if Escalated.configuration.notification_channels.include?(:email)
-            Escalated::TicketMailer.status_changed(result).deliver_later
-          end
+          NotificationService.after_commit do
+            if Escalated.configuration.notification_channels.include?(:email)
+              Escalated::TicketMailer.status_changed(result).deliver_later
+            end
 
-          if (new_status.to_s == 'resolved') && Escalated.configuration.notification_channels.include?(:email)
-            Escalated::TicketMailer.ticket_resolved(result).deliver_later
-          end
+            if (new_status.to_s == 'resolved') && Escalated.configuration.notification_channels.include?(:email)
+              Escalated::TicketMailer.ticket_resolved(result).deliver_later
+            end
 
-          Services::NotificationService.dispatch(:status_changed, ticket: result, status: new_status,
-                                                                  old_status: old_status, actor: actor)
-          Escalated::Broadcasting.ticket_status_changed(result, old_status, new_status)
+            Services::NotificationService.dispatch(:status_changed, ticket: result, status: new_status,
+                                                                    old_status: old_status, actor: actor)
+            Escalated::Broadcasting.ticket_status_changed(result, old_status, new_status)
+          end
 
           result
         end
@@ -104,13 +108,15 @@ module Escalated
         def reply(ticket, params)
           reply = driver.add_reply(ticket, params)
 
-          if !params[:is_internal] && !ticket.try(:is_live_chat) &&
-             Escalated.configuration.notification_channels.include?(:email)
-            Escalated::TicketMailer.reply_received(ticket, reply).deliver_later
-          end
+          NotificationService.after_commit do
+            if !params[:is_internal] && !ticket.try(:is_live_chat) &&
+               Escalated.configuration.notification_channels.include?(:email)
+              Escalated::TicketMailer.reply_received(ticket, reply).deliver_later
+            end
 
-          Services::NotificationService.dispatch(:reply_added, ticket: ticket, reply: reply)
-          Escalated::Broadcasting.reply_created(ticket, reply)
+            Services::NotificationService.dispatch(:reply_added, ticket: ticket, reply: reply)
+            Escalated::Broadcasting.reply_created(ticket, reply)
+          end
 
           reply
         end

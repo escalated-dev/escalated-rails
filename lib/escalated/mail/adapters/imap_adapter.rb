@@ -75,7 +75,8 @@ module Escalated
         # mailbox; the poll then goes on without a lock.
         #
         # After a run that did not get through all of them, the next one goes on
-        # with the messages after it and then turns to the oldest again.
+        # with the messages after it, up to the newest there was when this pass
+        # began, and then turns to the oldest again.
         #
         # @param limit [Integer, nil] most messages to yield; nil for all
         # @return [Integer] how many messages were unread
@@ -85,6 +86,9 @@ module Escalated
                                                                                       :mailbox).join("\n"))}"
           token = SecureRandom.hex(16)
           started = monotonic_now
+          # The file store refuses to write over an expired lock until a read
+          # has dropped it.
+          Rails.cache.read(lock_key)
           unless Rails.cache.write(lock_key, token, unless_exist: true, expires_in: LOCK_TTL)
             Rails.logger.info('[Escalated::ImapAdapter] The mailbox is still being polled by another run')
             return 0
@@ -157,11 +161,12 @@ module Escalated
           refused = 0
           recorded = 0
           position_key = "escalated:imap_position:#{delivery_id(config, validity, 0)}"
-          position = Rails.cache.read(position_key).to_i
-          unread = unread.partition { |uid| uid > position }.flatten
+          position, newest = Rails.cache.read(position_key)
+          ahead = newest ? unread.select { |uid| uid > position && uid <= newest } : []
+          order = ahead + (unread - ahead)
           last = nil
 
-          unread.each do |uid|
+          order.each do |uid|
             break if taken == limit || refused == REFUSED_LIMIT || recorded == RECORDED_LIMIT || !hold.call
 
             last = uid
@@ -185,10 +190,11 @@ module Escalated
             store_seen(imap, uid) if outcome
           end
 
-          if last == unread.last
+          if last == order.last
             Rails.cache.delete(position_key)
           elsif last
-            Rails.cache.write(position_key, last, expires_in: 1.week)
+            newest = unread.last unless ahead.include?(last)
+            Rails.cache.write(position_key, [last, newest], expires_in: 1.week)
           end
         end
 

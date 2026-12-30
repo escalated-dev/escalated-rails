@@ -14,7 +14,7 @@ namespace :escalated do
         failed = []
         Escalated::Newsletter.due.find_each do |newsletter|
           puts "Planning newsletter ##{newsletter.id}"
-          Escalated::Newsletter::Planner.new.plan(newsletter)
+          Escalated::Newsletter::Planner.new.plan(newsletter, due: true)
         rescue StandardError => e
           Rails.logger.error("[Escalated] Could not plan newsletter ##{newsletter.id}: #{e.class}: #{e.message}")
           failed << newsletter.id

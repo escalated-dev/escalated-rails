@@ -2,15 +2,20 @@
 
 require 'rails_helper'
 require 'net/imap'
+require 'tmpdir'
 
 # A message is marked read only once its outcome is recorded.
 RSpec.describe Escalated::PollImapJob do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:imap) { instance_double(Net::IMAP) }
   let(:mailbox) { {} }
   let(:seen) { [] }
   let(:refusal) { Net::IMAP::NoResponseError.new(Struct.new(:data).new(Struct.new(:text).new('try later'))) }
 
   before do
+    # Holds the lock and the position between the polls of one example.
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
     allow(Escalated.configuration).to receive_messages(
       inbound_email_enabled: true, inbound_email_adapter: :imap, notification_channels: [], webhook_url: nil,
       email_inbound_secret: nil, email_domain: 'support.example.com',
@@ -78,8 +83,10 @@ RSpec.describe Escalated::PollImapJob do
     it "leaves a message unread and unrecorded after #{error}, and takes it on the next run" do
       mailbox[7] = mail(7)
       calls = 0
-      allow(Escalated::Services::NotificationService).to receive(:dispatch) do
+      allow(Escalated::Ticket).to receive(:create!).and_wrap_original do |original, *args|
         raise error, 'try again' if (calls += 1) == 1
+
+        original.call(*args)
       end
 
       expect(described_class.new.perform).to include(processed: 0, failed: 1)
@@ -93,7 +100,7 @@ RSpec.describe Escalated::PollImapJob do
 
   it 'records a message with a value the database will not take' do
     mailbox[7] = mail(7)
-    allow(Escalated::Services::NotificationService).to receive(:dispatch).and_raise(ActiveRecord::ValueTooLong)
+    allow(Escalated::Ticket).to receive(:create!).and_raise(ActiveRecord::ValueTooLong)
 
     described_class.new.perform
     expect(seen).to eq([7])
@@ -158,7 +165,6 @@ RSpec.describe Escalated::PollImapJob do
 
   it 'goes on after the messages a run stopped at, then turns to the oldest again' do
     stub_const('Escalated::Mail::Adapters::ImapAdapter::REFUSED_LIMIT', 2)
-    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
     mailbox.merge!(5 => refusal, 6 => refusal, 8 => mail(8))
     described_class.new.perform
     expect(seen).to be_empty
@@ -166,6 +172,35 @@ RSpec.describe Escalated::PollImapJob do
     mailbox[5] = mail(5)
     described_class.new.perform
     expect(seen).to eq([8, 5])
+  end
+
+  it 'returns to a message left unread while newer ones keep arriving' do
+    mailbox.merge!(5 => refusal, 6 => mail(6), 7 => mail(7))
+    described_class.new.perform(limit: 1)
+    mailbox[5] = mail(5)
+
+    (8..10).each do |uid|
+      mailbox[uid] = mail(uid)
+      described_class.new.perform(limit: 1)
+    end
+
+    expect(seen).to eq([6, 7, 5, 8])
+  end
+
+  it 'takes over an expired lock in the file store' do
+    Dir.mktmpdir do |dir|
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::FileStore.new(dir))
+      mailbox.merge!(7 => mail(7), 8 => mail(8))
+      now = 0
+      adapter = Escalated::Mail::Adapters::ImapAdapter.new
+      allow(adapter).to receive(:monotonic_now) { now }
+      # Takes too long, so its lock is left to run out.
+      adapter.poll { now += Escalated::Mail::Adapters::ImapAdapter::HOLD_FOR.to_i }
+      expect(described_class.new.perform).to include(total: 0)
+
+      travel(16.minutes) { described_class.new.perform }
+      expect(seen).to eq([7, 8])
+    end
   end
 
   it 'stops when its lock is gone from the cache' do
@@ -212,7 +247,6 @@ RSpec.describe Escalated::PollImapJob do
 
   it 'stops taking messages when its hold on the mailbox runs out' do
     mailbox.merge!(7 => mail(7), 8 => mail(8))
-    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
     now = 0
     adapter = Escalated::Mail::Adapters::ImapAdapter.new
     allow(adapter).to receive(:monotonic_now) { now }
@@ -262,7 +296,6 @@ RSpec.describe Escalated::PollImapJob do
 
   it 'leaves the mailbox alone while another run polls it' do
     mailbox[7] = mail(7, id: nil)
-    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
     nested = nil
     allow(imap).to receive(:login) { nested ||= described_class.new.perform }
 

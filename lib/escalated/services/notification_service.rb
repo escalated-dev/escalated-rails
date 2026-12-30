@@ -8,6 +8,21 @@ module Escalated
   module Services
     class NotificationService
       class << self
+        # Run the block once every open transaction has committed, never after
+        # a rollback; at once when none is open. What it announces is saved by
+        # then, so a deferred block that raises is logged.
+        def after_commit
+          deferred = false
+          ActiveRecord.after_all_transactions_commit do
+            yield
+          rescue StandardError => e
+            raise unless deferred
+
+            Rails.logger.error("[Escalated::NotificationService] Announcement failed: #{e.class}: #{e.message}")
+          end
+          deferred = true
+        end
+
         def dispatch(event, payload = {})
           # Suppress all notifications during a bulk import to avoid triggering
           # SLA timers, automations, and outbound emails for imported records.

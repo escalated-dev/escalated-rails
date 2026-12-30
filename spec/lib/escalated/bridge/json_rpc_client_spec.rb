@@ -21,4 +21,27 @@ RSpec.describe Escalated::Bridge::JsonRpcClient do
   ensure
     [sent, host, answers, runtime].each(&:close)
   end
+
+  it 'serves a callback of an outer call in its own context while a nested call waits' do
+    sent, host = IO.pipe
+    answers, runtime = IO.pipe
+    client = described_class.new(host, answers)
+    served = []
+    inner = ->(method, _params) { served << [:inner, method] }
+    outer = lambda do |method, _params|
+      served << [:outer, method]
+      client.call('action', {}, 5, inner) if method == 'ctx.emit'
+    end
+    [{ id: 5, method: 'ctx.emit', params: { host_call_id: 1 } },
+     { id: 6, method: 'ctx.tags.all', params: { host_call_id: 1 } },
+     { id: 7, method: 'ctx.tags.all', params: { host_call_id: 2 } },
+     { id: 2, result: 'inner' }, { id: 1, result: 'outer' }].each do |message|
+      runtime.puts({ jsonrpc: '2.0', **message }.to_json)
+    end
+
+    expect(client.call('badge', {}, 5, outer)).to eq('outer')
+    expect(served).to eq([[:outer, 'ctx.emit'], [:outer, 'ctx.tags.all'], [:inner, 'ctx.tags.all']])
+  ensure
+    [sent, host, answers, runtime].each(&:close)
+  end
 end

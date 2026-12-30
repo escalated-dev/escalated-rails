@@ -94,15 +94,19 @@ module Escalated
 
       private
 
+      # Once the change is committed, so the cloud never hears of one that is
+      # rolled back.
       def sync_to_cloud(action, payload)
-        HostedApiClient.emit(action, payload)
-      rescue StandardError => e
-        Rails.logger.error("[Escalated::SyncedDriver] Cloud sync failed for #{action}: #{e.message}")
-        ActiveSupport::Notifications.instrument('escalated.sync.failed', {
-                                                  action: action,
-                                                  error: e.message
-                                                })
-        # Local operation already succeeded - don't re-raise
+        Escalated::Services::NotificationService.after_commit do
+          HostedApiClient.emit(action, payload)
+        rescue StandardError => e
+          Rails.logger.error("[Escalated::SyncedDriver] Cloud sync failed for #{action}: #{e.message}")
+          ActiveSupport::Notifications.instrument('escalated.sync.failed', {
+                                                    action: action,
+                                                    error: e.message
+                                                  })
+          # Local operation already succeeded - don't re-raise
+        end
       end
 
       def ticket_payload(ticket)

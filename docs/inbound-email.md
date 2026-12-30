@@ -61,7 +61,7 @@ A run handles up to 50 messages, oldest first, and marks each one read after its
 
 A message the server refuses to hand over stays unread and does not count towards the 50; after 50 refusals the run stops. If the server refuses to mark a message read, the run goes on with the next one. Later runs only try to mark it read again; such messages do not count towards the 50 either, up to 500 a run. After a run that stopped early, the next one goes on with the messages after it, up to the newest one there was when that pass began, and then turns to the oldest again, so mail that stays unread does not block newer mail.
 
-Only one run at a time polls a mailbox. That lock is kept in `Rails.cache`, so use a cache store that all job processes share. A run whose lock disappears, for example because the cache was cleared, stops before its next message.
+Only one run at a time polls a mailbox. That lock is kept in `Rails.cache`, so with several workers use a cache store shared between them, such as Solid Cache, Redis or Memcached. The file and memory stores are only for one worker. A run whose lock disappears, for example because the cache was cleared, stops before its next message.
 
 ### Features
 

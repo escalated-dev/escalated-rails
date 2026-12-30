@@ -174,6 +174,18 @@ RSpec.describe Escalated::PollImapJob do
     expect(seen).to eq([8, 5])
   end
 
+  it 'gets past a message that ends the connection each time' do
+    mailbox.merge!(7 => IOError.new('closed stream'), 8 => mail(8))
+
+    2.times do
+      described_class.new.perform
+    rescue IOError
+      next
+    end
+
+    expect(seen).to eq([8])
+  end
+
   it 'returns to a message left unread while newer ones keep arriving' do
     mailbox.merge!(5 => refusal, 6 => mail(6), 7 => mail(7))
     described_class.new.perform(limit: 1)

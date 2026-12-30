@@ -189,13 +189,17 @@ module Escalated
             outcome == :recorded ? recorded += 1 : taken += 1
             store_seen(imap, uid) if outcome
           end
+        ensure
+          # Also when a message ends the connection each time it is fetched.
+          newest = unread.last unless ahead&.include?(last)
+          save_position(position_key, last, newest, done: last == order&.last)
+        end
 
-          if last == order.last
-            Rails.cache.delete(position_key)
-          elsif last
-            newest = unread.last unless ahead.include?(last)
-            Rails.cache.write(position_key, [last, newest], expires_in: 1.week)
-          end
+        def save_position(key, last, newest, done:)
+          return if last.nil?
+          return Rails.cache.delete(key) if done
+
+          Rails.cache.write(key, [last, newest], expires_in: 1.week)
         end
 
         # A refusal concerns this message only. It is offered again, and

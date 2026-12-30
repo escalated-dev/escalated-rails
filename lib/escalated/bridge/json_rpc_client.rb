@@ -21,9 +21,9 @@ module Escalated
         @stdin  = stdin
         @stdout = stdout
         @next_id = 1
-        # The calls being waited for, and answers to them read by a call
-        # nested inside.
-        @waiting = []
+        # The ctx handler of each call being waited for, and answers to them
+        # read by a call nested inside.
+        @waiting = {}
         @answers = {}
       end
 
@@ -48,7 +48,7 @@ module Escalated
           'id' => id
         )
 
-        @waiting << id
+        @waiting[id] = ctx_handler
         write_line(message)
         wait_for_response(id, timeout_seconds, ctx_handler)
       ensure
@@ -160,7 +160,7 @@ module Escalated
 
           msg_id = decoded['id'].to_i
 
-          if @waiting.include?(msg_id)
+          if @waiting.key?(msg_id)
             @answers[msg_id] = decoded
             next
           end
@@ -189,10 +189,11 @@ module Escalated
         params = message['params'] || {}
 
         begin
-          # Left over from a call that timed out: not for the plugin or user
-          # served now.
+          # Served in the context of the call it belongs to, which may be one
+          # that the present call is nested in; one that timed out has none.
           call_id = params['host_call_id']
-          raise 'The host call has ended.' if call_id && @waiting.exclude?(call_id.to_i)
+          ctx_handler = @waiting[call_id.to_i] if call_id
+          raise 'The host call has ended.' if ctx_handler.nil?
 
           result = ctx_handler.call(method, params)
           respond(id, result) unless id.nil?

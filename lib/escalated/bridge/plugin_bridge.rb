@@ -294,7 +294,10 @@ module Escalated
       # Send one call and answer the ctx calls made while serving it. Without
       # a user it acts as the one of the call it is nested in, if any.
       def serve(method, params, timeout, plugin:, user: @context_handler.acting_user)
-        @context_handler.serve(plugin, user: user) { @rpc.call(method, params, timeout, @context_handler) }
+        handler = lambda do |ctx_method, ctx_params|
+          @context_handler.serve(plugin, user: user) { @context_handler.call(ctx_method, ctx_params) }
+        end
+        @rpc.call(method, params, timeout, handler)
       end
 
       # The exact body and client address, for a runtime that takes them.

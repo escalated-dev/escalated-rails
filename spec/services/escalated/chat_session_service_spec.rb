@@ -128,6 +128,18 @@ RSpec.describe Escalated::Services::ChatSessionService do
       expect(session.ticket.reload.assigned_to).to eq(new_agent.id)
     end
 
+    it 'requeues the chat and unassigns its ticket together or not at all' do
+      allow(session.ticket).to receive(:update!).and_wrap_original do |original, attributes|
+        raise ActiveRecord::Deadlocked if attributes.key?(:assigned_to)
+
+        original.call(attributes)
+      end
+
+      expect { described_class.transfer_chat(session, department_id: create(:escalated_department).id) }
+        .to raise_error(ActiveRecord::Deadlocked)
+      expect(session.reload).to have_attributes(agent_id: agent.id, status: 'active')
+    end
+
     it 'announces the ticket of a chat routed to a department its agent cannot see' do
       allow(Escalated.configuration).to receive(:visibility).and_return('department')
       own, other = create_list(:escalated_department, 2)

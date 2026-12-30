@@ -19,6 +19,9 @@ RSpec.describe Escalated::Mail::AddressParser do
     'jane@example.com, ' => ['', 'jane@example.com'],
     'Team: jane@example.com;' => ['', 'jane@example.com'],
     'Jane <jane@example.com (Work)>' => ['Jane', 'jane@example.com'],
+    'Alice <alice(work)@example.com>' => ['Alice', 'alice@example.com'],
+    'alice (work) @(x)example.(y)com' => ['', 'alice@example.com'],
+    '<"a.(x)"@example.com>' => ['', '"a.(x)"@example.com'],
     'Pat <pat@example.com (A > B)>' => ['Pat', 'pat@example.com'],
     'Pat <pat@example.com (6" display)>' => ['Pat', 'pat@example.com'],
     'Jane <"j(d)"@example.com (b@example.org)>' => ['Jane', '"j(d)"@example.com'],
@@ -43,6 +46,7 @@ RSpec.describe Escalated::Mail::AddressParser do
     'Jane <a@example.com (Work) b@example.org>',
     'Jane <a(x)b@example.com>',
     'a(x)b@example.com',
+    'a@example.com(x)b@example.org',
     'Jane <a@example.com (Work>',
     'Jane Doe',
     'a@example.com b@example.org'
@@ -60,7 +64,7 @@ RSpec.describe Escalated::Mail::AddressParser do
 
   it 'reads a very long header quickly' do
     headers = ['<' * 200_000, '(' * 200_000, '"' * 200_001, 'a@b,' * 50_000, "<\"#{'\\' * 200_000}",
-               '<(>' * 70_000, "é#{'x' * 200_000}<"]
+               '<(>' * 70_000, "a#{' ' * 200_000}b@c", '(a)' * 70_000, "é#{'x' * 200_000}<"]
 
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     headers.each { |header| described_class.sender(header) }

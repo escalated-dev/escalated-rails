@@ -47,7 +47,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A chat that two agents accept at the same moment goes to one of them. The
   other gets a 422.
 - Webhooks, broadcasts and mail about a ticket or reply made from an email go out
-  only once it is saved.
+  only once it is saved. In synced mode, so does every event for the cloud.
+- A chat accepted while it is being transferred no longer ends up with an agent
+  but an unassigned ticket.
 - A newsletter paused after too many bounces is no longer mailed.
 - Two runs of `escalated:newsletters:dispatch` at the same time no longer send a
   newsletter twice.

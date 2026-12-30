@@ -10,6 +10,15 @@ module Escalated
     module AddressParser
       ADDRESS = /\A(?:"(?:[^"\\\x00-\x1F]|\\[^\x00-\x1F])*+"|[^\s"<>()@,;:\\]++)@[^\s"<>()@,;:\\]++\z/n
 
+      # Stands for a comment outside quotes; no longer in the value by then.
+      COMMENT = "\x00".b.freeze
+
+      # Comments beside the @, a dot or an end of the address.
+      EDGE_COMMENTS = /\s*+(?:\x00\s*+)++(?=[@.]|\z)|(?:(?<=[@.])|\A)\s*+(?:\x00\s*+)++/n
+
+      # The longest text tried as an address, its comments not counted.
+      ADDRESS_LIMIT = 1000
+
       # How long a comment between angle brackets may be. Bounds the search for
       # its end, which may be made again for every bracket.
       COMMENT_LIMIT = 100
@@ -36,7 +45,7 @@ module Escalated
       # entry with an @ that is not exactly an address) has an empty email.
       # rubocop:disable-next Metrics/MethodLength, Metrics/BlockNesting -- one scanner loop
       def parse(value)
-        value = value.to_s.scrub.b
+        value = value.to_s.scrub.b.tr(COMMENT, "\x01")
         mailboxes = []
         # name is for display; bare keeps quotes, for an address without brackets.
         name = +''.b
@@ -79,8 +88,7 @@ module Escalated
                 bare = +''.b
                 at = false
               else
-                # A comment separates what is around it, as a space does.
-                bare << ' '
+                bare << COMMENT
               end
               index = ending + 1
               next
@@ -137,12 +145,12 @@ module Escalated
       def mailbox_address(angles, bare)
         return address(bare) if angles.empty?
 
-        angles.size == 1 && bare.exclude?('@') ? address(without_comments(angles.first)) : ''
+        angles.size == 1 && bare.exclude?('@') ? address(mark_comments(angles.first)) : ''
       end
 
-      # Each comment outside quotes as a space, so one inside an address does
-      # not join its parts. An unclosed quote or comment leaves the text as is.
-      def without_comments(value)
+      # Each comment outside quotes as COMMENT. An unclosed quote or comment
+      # leaves the text as is.
+      def mark_comments(value)
         result = +''.b
         index = 0
 
@@ -150,17 +158,22 @@ module Escalated
           ending = ['"', '('].include?(value[index]) ? closing(value, index) : index
           return value unless ending
 
-          result << (value[index] == '(' ? ' ' : value[index..ending])
+          result << (value[index] == '(' ? COMMENT : value[index..ending])
           index = ending + 1
         end
 
         result
       end
 
-      # The address in the text, or '' when it is not exactly one.
+      # The address in the text, or '' when it is not exactly one. A comment
+      # may stand beside the @, a dot or an end; elsewhere it would join two
+      # words, so there it leaves no address.
       def address(candidate)
         candidate = candidate.strip
-        candidate.match?(ADDRESS) ? candidate : ''
+        return '' if candidate.length > ADDRESS_LIMIT
+
+        candidate = candidate.gsub(EDGE_COMMENTS, '')
+        candidate.exclude?(COMMENT) && candidate.match?(ADDRESS) ? candidate : ''
       end
 
       def clean(name)
@@ -171,7 +184,7 @@ module Escalated
         bytes.dup.force_encoding(Encoding::UTF_8).scrub
       end
 
-      private_class_method :parse, :closing, :mailbox_address, :without_comments, :address, :clean, :text
+      private_class_method :parse, :closing, :mailbox_address, :mark_comments, :address, :clean, :text
     end
   end
 end

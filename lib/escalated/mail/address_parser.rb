@@ -10,6 +10,10 @@ module Escalated
     module AddressParser
       ADDRESS = /\A(?:"(?:[^"\\\x00-\x1F]|\\[^\x00-\x1F])*+"|[^\s"<>()@,;:\\]++)@[^\s"<>()@,;:\\]++\z/n
 
+      # How long a comment between angle brackets may be. Bounds the search for
+      # its end, which may be made again for every bracket.
+      COMMENT_LIMIT = 100
+
       module_function
 
       # [name, email] of the one sender of a message. When the value names
@@ -99,13 +103,14 @@ module Escalated
       end
 
       # Position of the character closing the quote, comment or bracket at start.
-      def closing(value, start)
+      def closing(value, start, stop = value.length)
         open = value[start]
         depth = 1
         quoted = false
+        comments = open == '<'
         index = start + 1
 
-        while index < value.length
+        while index < stop
           char = value[index]
           if char == '\\' && (open != '<' || quoted)
             index += 1
@@ -117,6 +122,9 @@ module Escalated
             return index if depth.zero?
           elsif char == '"'
             quoted = !quoted
+          elsif char == '(' && !quoted && comments
+            ending = closing(value, index, [index + COMMENT_LIMIT, value.length].min)
+            ending ? index = ending : comments = false
           elsif char == '>' && !quoted
             return index
           end

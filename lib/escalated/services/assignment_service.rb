@@ -7,8 +7,7 @@ module Escalated
         # Raises TicketAccess::InvalidAssignee when the user may not be
         # assigned the ticket.
         def assign(ticket, agent, actor:)
-          ensure_assignable!(ticket, agent)
-          TicketService.assign(ticket, agent, actor: actor)
+          TicketService.assign(ticket, agent, actor: actor) { ensure_assignable!(ticket, agent) }
         end
 
         def ensure_assignable!(ticket, agent)
@@ -27,8 +26,10 @@ module Escalated
           agent = next_available_agent(ticket.department, ticket)
           return nil unless agent
 
-          TicketService.assign(ticket, agent, actor: nil)
+          assign(ticket, agent, actor: nil)
           agent
+        rescue TicketAccess::InvalidAssignee
+          nil
         end
 
         def round_robin(department)
@@ -51,9 +52,7 @@ module Escalated
         def bulk_assign(ticket_ids, agent, actor:)
           tickets = Escalated::Ticket.where(id: ticket_ids)
           tickets.each { |ticket| ensure_assignable!(ticket, agent) }
-          tickets.map do |ticket|
-            TicketService.assign(ticket, agent, actor: actor)
-          end
+          tickets.map { |ticket| assign(ticket, agent, actor: actor) }
         end
 
         def bulk_unassign(ticket_ids, actor:)

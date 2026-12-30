@@ -156,6 +156,18 @@ RSpec.describe Escalated::PollImapJob do
     expect(seen).to eq([7])
   end
 
+  it 'goes on after the messages a run stopped at, then turns to the oldest again' do
+    stub_const('Escalated::Mail::Adapters::ImapAdapter::REFUSED_LIMIT', 2)
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    mailbox.merge!(5 => refusal, 6 => refusal, 8 => mail(8))
+    described_class.new.perform
+    expect(seen).to be_empty
+
+    mailbox[5] = mail(5)
+    described_class.new.perform
+    expect(seen).to eq([8, 5])
+  end
+
   it 'stops when its lock is gone from the cache' do
     mailbox.merge!(7 => mail(7), 8 => mail(8))
     cache = ActiveSupport::Cache::MemoryStore.new

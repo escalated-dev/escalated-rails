@@ -62,8 +62,19 @@ module Escalated
           result
         end
 
+        # A block runs before the assignment, on the reloaded ticket and under
+        # its row lock; it raises to refuse. The mail and events come after. A
+        # ticket of the cloud driver has no row here.
         def assign(ticket, agent, actor:)
-          result = driver.assign_ticket(ticket, agent, actor: actor)
+          result = if block_given? && ticket.is_a?(Escalated::Ticket)
+                     ticket.with_lock do
+                       yield
+                       driver.assign_ticket(ticket, agent, actor: actor)
+                     end
+                   else
+                     yield if block_given?
+                     driver.assign_ticket(ticket, agent, actor: actor)
+                   end
 
           # Assigning a ticket to yourself tells you nothing.
           self_assigned = actor && agent && actor.id.to_s == agent.id.to_s

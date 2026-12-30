@@ -59,7 +59,7 @@ poll_imap:
 
 A run handles up to 50 messages, oldest first, and marks each one read after its outcome is saved. If a run stops halfway, the next one continues with what is still unread. A message that cannot be read is recorded as failed and marked read. After a database error the message stays unread and is tried again.
 
-A message the server refuses to hand over stays unread and does not count towards the 50; after 50 refusals the run stops. If the server refuses to mark a message read, the run goes on with the next one. Later runs only try to mark it read again; such messages do not count towards the 50 either, up to 500 a run.
+A message the server refuses to hand over stays unread and does not count towards the 50; after 50 refusals the run stops. If the server refuses to mark a message read, the run goes on with the next one. Later runs only try to mark it read again; such messages do not count towards the 50 either, up to 500 a run. After a run that stopped early, the next one goes on with the messages after it and then turns to the oldest again, so mail that stays unread does not block newer mail.
 
 Only one run at a time polls a mailbox. That lock is kept in `Rails.cache`, so use a cache store that all job processes share. A run whose lock disappears, for example because the cache was cleared, stops before its next message.
 

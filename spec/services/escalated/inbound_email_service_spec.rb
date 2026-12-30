@@ -57,6 +57,17 @@ RSpec.describe Escalated::Services::InboundEmailService do
     expect(open_at_write).to eq(1)
   end
 
+  it 'leaves a message alone that another worker finished in the meantime' do
+    other = create(:escalated_ticket)
+    allow(described_class).to receive(:agent_reply_address) do
+      Escalated::InboundEmail.update_all(status: 'processed', ticket_id: other.id)
+      nil
+    end
+
+    expect(process(message)).to have_attributes(status: 'processed', ticket_id: other.id)
+    expect(Escalated::Ticket.count).to eq(1)
+  end
+
   describe 'a redelivered message' do
     it 'returns the existing record instead of raising, and opens one ticket' do
       msg = message(message_id: '<redelivered@mail.example.net>')

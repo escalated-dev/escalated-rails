@@ -14,7 +14,15 @@ module Escalated
         @bounces = bounces
       end
 
+      # All or nothing: after an error the newsletter is still scheduled and
+      # has no deliveries.
       def plan(newsletter)
+        Escalated::Newsletter.transaction { plan_deliveries(newsletter) }
+      end
+
+      private
+
+      def plan_deliveries(newsletter)
         newsletter.update!(status: 'sending')
 
         contact_ids = @segments.resolve_sendable(newsletter.target_list)

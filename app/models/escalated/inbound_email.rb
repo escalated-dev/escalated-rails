@@ -29,6 +29,13 @@ module Escalated
     scope :unprocessed, -> { where(status: :pending) }
     scope :recent, -> { order(created_at: :desc) }
 
+    # Lock the row and tell whether the message still has no outcome: another
+    # worker may have taken it over. Call it in the transaction that processes it.
+    def lock_unprocessed!
+      lock!
+      pending? && ticket_id.nil?
+    end
+
     def mark_processed!(ticket:, reply: nil)
       update!(
         status: :processed,

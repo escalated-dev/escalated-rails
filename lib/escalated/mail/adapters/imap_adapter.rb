@@ -74,6 +74,9 @@ module Escalated
         # unread for the next one. A cache that stores nothing cannot hold a
         # mailbox; the poll then goes on without a lock.
         #
+        # After a run that did not get through all of them, the next one goes on
+        # with the messages after it and then turns to the oldest again.
+        #
         # @param limit [Integer, nil] most messages to yield; nil for all
         # @return [Integer] how many messages were unread
         def poll(limit: BATCH_LIMIT, &)
@@ -153,10 +156,15 @@ module Escalated
           taken = 0
           refused = 0
           recorded = 0
+          position_key = "escalated:imap_position:#{delivery_id(config, validity, 0)}"
+          position = Rails.cache.read(position_key).to_i
+          unread = unread.partition { |uid| uid > position }.flatten
+          last = nil
 
           unread.each do |uid|
             break if taken == limit || refused == REFUSED_LIMIT || recorded == RECORDED_LIMIT || !hold.call
 
+            last = uid
             begin
               message, error = fetch_message(imap, uid)
             rescue Net::IMAP::NoResponseError, Net::IMAP::BadResponseError => e
@@ -175,6 +183,12 @@ module Escalated
             outcome = yield(message, error, mailbox_id, delivery)
             outcome == :recorded ? recorded += 1 : taken += 1
             store_seen(imap, uid) if outcome
+          end
+
+          if last == unread.last
+            Rails.cache.delete(position_key)
+          elsif last
+            Rails.cache.write(position_key, last, expires_in: 1.week)
           end
         end
 

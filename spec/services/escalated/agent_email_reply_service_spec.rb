@@ -115,6 +115,15 @@ RSpec.describe Escalated::Services::AgentEmailReplyService do
     expect(process(mail).error_message).to eq('unknown_user')
   end
 
+  it 'raises when a rejection cannot be saved' do
+    # rubocop:disable-next RSpec/AnyInstance
+    allow_any_instance_of(Escalated::InboundEmail).to receive(:mark_rejected!).and_raise(ActiveRecord::Deadlocked)
+    mail = agent_email(agent_address, from_email: 'other@example.com')
+
+    expect { Escalated::Services::InboundEmailService.process(mail, adapter_name: 'imap', retry_later: true) }
+      .to raise_error(ActiveRecord::Deadlocked)
+  end
+
   it 'finds the agent address in Delivered-To when the adapter reports another recipient' do
     inbound = process(agent_email("support@#{domain}", headers: { 'Delivered-To' => agent_address }))
 

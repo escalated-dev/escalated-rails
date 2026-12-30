@@ -46,6 +46,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   record of that email are saved together.
 - A chat that two agents accept at the same moment goes to one of them. The
   other gets a 422.
+- A newsletter that cannot be planned stays scheduled and no longer keeps the
+  others from being sent. `escalated:newsletters:dispatch` fails at the end.
 - A macro changes the department before it first assigns the ticket.
 
 ### Changed

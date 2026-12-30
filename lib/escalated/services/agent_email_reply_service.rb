@@ -133,6 +133,8 @@ module Escalated
         def post_agent_reply(ticket, agent, body, note, inbound_email)
           reply = nil
           Escalated::ApplicationRecord.transaction do
+            next unless inbound_email.lock_unprocessed!
+
             # Through TicketService, so the customer is mailed exactly as for
             # a reply typed in the app. A note mails no customer.
             reply = Services::TicketService.reply(ticket, { body: body, author: agent, is_internal: note,
@@ -140,6 +142,7 @@ module Escalated
             InboundEmailService.reopen_after_reply(ticket, :agent, agent) unless note
             inbound_email.mark_processed!(ticket: ticket, reply: reply)
           end
+          return unless reply
 
           Rails.logger.info(
             "[Escalated::AgentEmailReplyService] Agent email reply posted on ticket #{ticket.reference} " \
@@ -195,7 +198,11 @@ module Escalated
             "[Escalated::AgentEmailReplyService] Agent email reply rejected: #{reason} " \
             "(inbound email #{inbound_email.id}, ticket #{ticket&.id || ticket_id || '?'}, user #{agent&.id || '?'})"
           )
+          notify_rejection(reason, agent, ticket, ticket_id)
+        end
 
+        # A notice that cannot be sent does not change the outcome.
+        def notify_rejection(reason, agent, ticket, ticket_id)
           return if agent.nil? || SILENT_REJECTIONS.include?(reason)
           return unless Support::InboundEmailSettings.agent_replies_notify_on_rejection?
 

@@ -3,6 +3,20 @@
 require 'rails_helper'
 
 RSpec.describe Escalated::Services::AssignmentService do
+  it 'checks the assignee against the department the ticket is in now' do
+    allow(Escalated.configuration).to receive_messages(visibility: 'department', notification_channels: [],
+                                                       webhook_url: nil)
+    agent = create(:user, :agent)
+    own, other = create_list(:escalated_department, 2)
+    own.agents << agent
+    ticket = create(:escalated_ticket, department: own)
+    Escalated::Ticket.where(id: ticket.id).update_all(department_id: other.id)
+
+    expect { described_class.assign(ticket, agent, actor: nil) }
+      .to raise_error(Escalated::TicketAccess::InvalidAssignee)
+    expect(ticket.reload.assigned_to).to be_nil
+  end
+
   describe '.auto_assign' do
     let(:department) { create(:escalated_department) }
 

@@ -168,6 +168,8 @@ module Escalated
           # On the connection of the inbound email, so the ticket and the mark
           # on its record are saved together.
           Escalated::ApplicationRecord.transaction do
+            next unless inbound_email.lock_unprocessed!
+
             ticket, reply = resolve_and_process(message, retry_later: retry_later)
             inbound_email.mark_processed!(ticket: ticket, reply: reply)
           end

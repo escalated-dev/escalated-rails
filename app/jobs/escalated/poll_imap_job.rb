@@ -19,7 +19,8 @@ module Escalated
     #
     # A run takes up to `limit` unread messages, oldest first. Each is marked
     # read once there is a record of the outcome in the inbound emails, a
-    # failed one included, so one bad message is not tried forever.
+    # failed one included, so one bad message is not tried forever. After a
+    # database error it stays unread and is tried again on the next run.
     def perform(limit: Escalated::Mail::Adapters::ImapAdapter::BATCH_LIMIT)
       unless Escalated.configuration.inbound_email_enabled
         Rails.logger.debug('[Escalated::PollImapJob] Inbound email is disabled, skipping')
@@ -58,16 +59,16 @@ module Escalated
 
     private
 
-    # The record of one message, or nil when nothing could be recorded (the
-    # database is unavailable, say).
+    # The record of one message, or nil after a database error, which says
+    # nothing about the message.
     def process_message(message, error, mailbox_id)
       raise error if message.nil?
 
-      Services::InboundEmailService.process(message, adapter_name: 'imap') ||
+      Services::InboundEmailService.process(message, adapter_name: 'imap', retry_later: true) ||
         raise(ArgumentError, 'The message has no sender or recipient.')
     rescue StandardError => e
       Rails.logger.error("[Escalated::PollImapJob] Failed to process #{mailbox_id}: #{e.message}")
-      record_unreadable(e, message, mailbox_id)
+      record_unreadable(e, message, mailbox_id) unless Services::InboundEmailService.database_error?(e)
     end
 
     def record_unreadable(error, message, mailbox_id)

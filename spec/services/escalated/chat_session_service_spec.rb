@@ -115,6 +115,27 @@ RSpec.describe Escalated::Services::ChatSessionService do
       described_class.transfer_chat(session, new_agent.id)
       expect(session.ticket.reload.assigned_to).to eq(new_agent.id)
     end
+
+    it 'announces the ticket of a chat routed to a department its agent cannot see' do
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+      own, other = create_list(:escalated_department, 2)
+      own.agents << agent
+      other.agents << new_agent
+      create(:escalated_agent_profile, user: new_agent, chat_status: 'online')
+      session.ticket.update!(department_id: own.id)
+      assigned = []
+      allow(Escalated::Services::NotificationService).to receive(:dispatch) do |event, payload|
+        assigned << payload[:ticket] if event == :chat_assigned
+      end
+
+      Escalated::TicketAccess.with_actor(agent) do
+        described_class.transfer_chat(session, department_id: other.id)
+      end
+
+      expect(session.agent_id).to eq(new_agent.id)
+      expect(assigned).to eq([session.ticket])
+      expect(assigned).to all(be_present)
+    end
   end
 
   describe '.send_message' do

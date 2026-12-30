@@ -53,6 +53,9 @@ module Escalated
           raise ArgumentError, 'Agent cannot access this ticket' unless TicketAccess.eligible_agent?(agent_id, ticket)
 
           assigned = session.with_lock do
+            # The lock reloads the session, and the acting agent may not be
+            # able to load the ticket again after transferring it.
+            session.ticket = ticket
             next false if only_waiting && !session.waiting?
 
             session.update!(agent_id: agent_id, status: 'active', started_at: Time.current)

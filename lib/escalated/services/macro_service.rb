@@ -4,9 +4,15 @@ module Escalated
   module Services
     class MacroService
       class << self
-        # Apply a macro for the user. Every action is checked first, so a
-        # macro with one they may not take, or an assignee who cannot take the
-        # ticket, changes nothing.
+        # Apply a macro for the user. Every action is checked first against the
+        # ticket as it is now, so a macro with one they may not take, or an
+        # assignee who cannot take the ticket, changes nothing.
+        #
+        # The actions are not one transaction: each sends its mail and webhooks
+        # at once, and a rollback could not take those back. The assignee is
+        # checked again when assigned, so if a workflow set off by an earlier
+        # action moves the ticket out of their reach, the assignment is refused
+        # and the earlier actions stand.
         def apply(macro, ticket, actor:)
           actions = ordered_actions(macro)
           authorize!(actions, ticket, actor)
@@ -74,7 +80,7 @@ module Escalated
           end
 
           # The ticket as the actions before the assignment leave it.
-          projected = ticket.dup
+          projected = ticket.reload.dup
           actions.each do |type, value|
             case type
             when 'department' then projected.department_id = value

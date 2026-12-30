@@ -87,6 +87,24 @@ RSpec.describe Escalated::Services::AgentEmailReplyService do
     expect(rejection_notices).to eq(0)
   end
 
+  it 'saves the reply and the inbound record in one transaction on its own connection' do
+    open = 0
+    allow(Escalated::ApplicationRecord).to receive(:transaction).and_wrap_original do |original, *args, **opts, &block|
+      open += 1
+      original.call(*args, **opts, &block)
+    ensure
+      open -= 1
+    end
+    open_at_write = nil
+    allow(Escalated::Services::TicketService).to receive(:reply).and_wrap_original do |original, *args, **opts|
+      open_at_write = open
+      original.call(*args, **opts)
+    end
+
+    expect(process(agent_email(agent_address))).to be_processed
+    expect(open_at_write).to eq(1)
+  end
+
   it 'finds the agent address in Delivered-To when the adapter reports another recipient' do
     inbound = process(agent_email("support@#{domain}", headers: { 'Delivered-To' => agent_address }))
 

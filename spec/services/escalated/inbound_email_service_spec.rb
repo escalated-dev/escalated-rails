@@ -38,6 +38,25 @@ RSpec.describe Escalated::Services::InboundEmailService do
     Escalated::Mail::MessageIdUtil.build_reply_to(ticket.id, secret, domain)
   end
 
+  it 'saves the ticket and the inbound record in one transaction on its own connection' do
+    open = 0
+    allow(Escalated::ApplicationRecord).to receive(:transaction).and_wrap_original do |original, *args, **opts, &block|
+      open += 1
+      original.call(*args, **opts, &block)
+    ensure
+      open -= 1
+    end
+    open_at_write = nil
+    allow(Escalated::Services::TicketService).to receive(:create).and_wrap_original do |original, *args, **opts|
+      open_at_write = open
+      original.call(*args, **opts)
+    end
+
+    requester
+    expect(process(message)).to be_processed
+    expect(open_at_write).to eq(1)
+  end
+
   describe 'a redelivered message' do
     it 'returns the existing record instead of raising, and opens one ticket' do
       msg = message(message_id: '<redelivered@mail.example.net>')

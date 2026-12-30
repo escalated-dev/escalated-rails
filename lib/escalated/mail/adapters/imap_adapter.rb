@@ -28,6 +28,10 @@ module Escalated
         # for the next one.
         BATCH_LIMIT = 50
 
+        # Refused downloads after which a poll stops. They do not count against
+        # its limit, so they cannot keep it from the messages behind them.
+        REFUSED_LIMIT = 50
+
         # How long a poll that was killed keeps the mailbox.
         LOCK_TTL = 15.minutes
 
@@ -59,7 +63,9 @@ module Escalated
         # marking it read, and marked read only when the block returns true.
         #
         # One run at a time polls a mailbox, held through Rails.cache. A run
-        # stops after HOLD_FOR and leaves the rest unread for the next one.
+        # stops after HOLD_FOR, or when its lock is gone, and leaves the rest
+        # unread for the next one. A cache that stores nothing cannot hold a
+        # mailbox; the poll then goes on without a lock.
         #
         # @param limit [Integer, nil] most messages to yield; nil for all
         # @return [Integer] how many messages were unread
@@ -74,8 +80,10 @@ module Escalated
             return 0
           end
 
+          # Read back once: a cache that kept the lock must still have it later.
+          expected = Rails.cache.read(lock_key).nil? ? [nil, token] : [token]
           begin
-            poll_mailbox(config, limit, -> { holding?(started, lock_key, token) }, &)
+            poll_mailbox(config, limit, -> { holding?(started, lock_key, expected) }, &)
           ensure
             # Later than that, let it run out: it may be another run's by now.
             still_held = monotonic_now - started < HOLD_FOR && Rails.cache.read(lock_key) == token
@@ -109,7 +117,7 @@ module Escalated
 
         private
 
-        def poll_mailbox(config, limit, hold)
+        def poll_mailbox(config, limit, hold, &)
           imap = connect(config)
           return 0 unless imap
 
@@ -118,26 +126,7 @@ module Escalated
             imap.login(config[:username], config[:password])
             imap.select(config[:mailbox])
             unread = imap.uid_search(['UNSEEN']).to_a.sort
-            validity = uid_validity(imap) if unread.any?
-
-            (limit ? unread.first(limit) : unread).each do |uid|
-              break unless hold.call
-
-              begin
-                message, error = fetch_message(imap, uid)
-              rescue Net::IMAP::NoResponseError, Net::IMAP::BadResponseError => e
-                # The server would not hand it over now, which says nothing
-                # about the message: it stays unread for the next poll.
-                Rails.logger.warn("[Escalated::ImapAdapter] Could not download message #{uid}: #{e.message}")
-                next
-              end
-              # The download may have been slow, so check again.
-              break unless hold.call
-
-              mailbox_id = "IMAP UID #{uid}#{", UIDVALIDITY #{validity}" if validity}"
-              message.message_id ||= delivery_id(config, validity, uid) if message && validity
-              imap.uid_store(uid, '+FLAGS', [:Seen]) if yield(message, error, mailbox_id)
-            end
+            take_messages(imap, config, unread, limit, hold, &) if unread.any?
           rescue Net::IMAP::Error => e
             Rails.logger.error("[Escalated::ImapAdapter] IMAP error: #{e.message}")
           ensure
@@ -152,11 +141,46 @@ module Escalated
           unread.size
         end
 
+        def take_messages(imap, config, unread, limit, hold)
+          validity = uid_validity(imap)
+          taken = 0
+          refused = 0
+
+          unread.each do |uid|
+            break if taken == limit || refused == REFUSED_LIMIT || !hold.call
+
+            begin
+              message, error = fetch_message(imap, uid)
+            rescue Net::IMAP::NoResponseError, Net::IMAP::BadResponseError => e
+              # The server would not hand it over now, which says nothing
+              # about the message: it stays unread for the next poll.
+              Rails.logger.warn("[Escalated::ImapAdapter] Could not download message #{uid}: #{e.message}")
+              refused += 1
+              next
+            end
+            # The download may have been slow, so check again.
+            break unless hold.call
+
+            taken += 1
+            mailbox_id = "IMAP UID #{uid}#{", UIDVALIDITY #{validity}" if validity}"
+            message.message_id ||= delivery_id(config, validity, uid) if message && validity
+            store_seen(imap, uid) if yield(message, error, mailbox_id)
+          end
+        end
+
+        # A refusal concerns this message only. It is offered again, and
+        # recognised by its Message-ID.
+        def store_seen(imap, uid)
+          imap.uid_store(uid, '+FLAGS', [:Seen])
+        rescue Net::IMAP::NoResponseError, Net::IMAP::BadResponseError => e
+          Rails.logger.warn("[Escalated::ImapAdapter] Could not mark message #{uid} as read: #{e.message}")
+        end
+
         # Whether this run may still take a message. The hold is never extended,
         # so no other run can have it while HOLD_FOR lasts; the cache is read in
         # case it was cleared.
-        def holding?(started, lock_key, token)
-          return true if monotonic_now - started < HOLD_FOR && [nil, token].include?(Rails.cache.read(lock_key))
+        def holding?(started, lock_key, expected)
+          return true if monotonic_now - started < HOLD_FOR && expected.include?(Rails.cache.read(lock_key))
 
           Rails.logger.warn('[Escalated::ImapAdapter] The hold on the mailbox ran out; stopped until the next poll')
           false

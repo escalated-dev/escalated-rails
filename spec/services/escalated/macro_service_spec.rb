@@ -45,6 +45,18 @@ RSpec.describe Escalated::Services::MacroService do
     expect(ticket.replies.count).to eq(1)
   end
 
+  it 'checks the assignee against the ticket as it is now' do
+    allow(Escalated.configuration).to receive(:visibility).and_return('department')
+    own, other = create_list(:escalated_department, 2)
+    own.agents << agent
+    ticket.update!(department_id: own.id)
+    Escalated::Ticket.where(id: ticket.id).update_all(department_id: other.id)
+
+    expect { described_class.apply(macro(%w[priority high], ['assign', agent.id]), ticket, actor: agent) }
+      .to raise_error(Escalated::TicketAccess::InvalidAssignee)
+    expect(ticket.reload.priority).to eq('low')
+  end
+
   it 'changes nothing when the assignee is not staff' do
     expect { described_class.apply(macro(%w[priority high], ['assign', create(:user).id]), ticket, actor: agent) }
       .to raise_error(Escalated::TicketAccess::InvalidAssignee)

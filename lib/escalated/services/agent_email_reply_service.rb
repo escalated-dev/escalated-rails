@@ -92,6 +92,9 @@ module Escalated
 
           post_agent_reply(ticket, agent, body, note, inbound_email)
         rescue StandardError => e
+          # The caller decides whether the message is tried again.
+          raise if InboundEmailService.database_error?(e)
+
           log(:error, "Failed to process agent email reply: #{e.message}")
           inbound_email.mark_failed!(e.message)
         end
@@ -129,7 +132,7 @@ module Escalated
 
         def post_agent_reply(ticket, agent, body, note, inbound_email)
           reply = nil
-          ActiveRecord::Base.transaction do
+          Escalated::ApplicationRecord.transaction do
             # Through TicketService, so the customer is mailed exactly as for
             # a reply typed in the app. A note mails no customer.
             reply = Services::TicketService.reply(ticket, { body: body, author: agent, is_internal: note,
@@ -143,6 +146,8 @@ module Escalated
             "(inbound email #{inbound_email.id}, reply #{reply.id}, internal note: #{note})"
           )
         rescue StandardError => e
+          raise if InboundEmailService.database_error?(e)
+
           Rails.logger.error("[Escalated::AgentEmailReplyService] Failed to post agent email reply: #{e.message}")
           inbound_email.mark_failed!(e.message)
         end

@@ -18,6 +18,8 @@ RSpec.describe Escalated::Mail::AddressParser do
     'Jane @ Acme <jane@example.com>' => ['Jane @ Acme', 'jane@example.com'],
     'jane@example.com, ' => ['', 'jane@example.com'],
     'Team: jane@example.com;' => ['', 'jane@example.com'],
+    'Jane <jane@example.com (Work)>' => ['Jane', 'jane@example.com'],
+    'Jane <"j(d)"@example.com (b@example.org)>' => ['Jane', '"j(d)"@example.com'],
     '"<other@example.org>"@example.com' => ['', '"<other@example.org>"@example.com']
   }.each do |header, sender|
     it "reads the one sender of #{header.inspect}" do
@@ -36,6 +38,9 @@ RSpec.describe Escalated::Mail::AddressParser do
     'a@example.com, B <b@example.org',
     'Team: a@example.com, b@example.org;',
     'b@example.org: a@example.com',
+    'Jane <a@example.com (Work) b@example.org>',
+    'Jane <a(x)b@example.com>',
+    'Jane <a@example.com (Work>',
     'Jane Doe',
     'a@example.com b@example.org'
   ].each do |header|

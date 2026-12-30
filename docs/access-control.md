@@ -41,8 +41,11 @@ itself. Give users who should have everything the `admin` role.
 - Bulk actions need the permission of the action: `assign` needs
   `ticket.assign`, `delete` needs `ticket.delete`, `close` needs `ticket.close`,
   the rest `ticket.edit`.
-- Applying a macro needs `macro.view` and `ticket.edit`; an internal API reply
-  needs `reply.create_internal`.
+- Applying a macro needs `macro.view`, `ticket.edit` and the permission of each
+  action. This and the assignee are checked before the first action. If a
+  workflow set off by an earlier action then puts the ticket out of the
+  assignee's reach, the assignment is refused and the earlier actions stand.
+- An internal API reply needs `reply.create_internal`.
 - API tokens act as their owner, so the staff API checks the owner's
   permissions as well as the token's abilities. Abilities are `agent`, `admin`
   and `*`, and are not hierarchical. Staff endpoints need `agent` or `*` and an

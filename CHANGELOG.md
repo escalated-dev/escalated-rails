@@ -31,7 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ticket.
 - With roles and permissions on, applying a macro needs the permission of each
   of its actions, such as `ticket.close` for one that closes the ticket. A
-  refused macro changes nothing.
+  macro refused by the checks made before its first action changes nothing.
 - CSV exports write text that a spreadsheet would read as a formula as text.
 - Inbound mail whose From header does not name exactly one address is not
   attributed to a user.
@@ -40,7 +40,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - IMAP mail is marked read only after its outcome is saved, so mail is no
   longer lost when handling it fails. A message that cannot be read is recorded
-  as failed and does not hold up the others.
+  as failed and does not hold up the others. After a database error the message
+  stays unread and is tried again.
+- With `database_connection` set, the ticket or reply made from an email and the
+  record of that email are saved together.
 - A chat that two agents accept at the same moment goes to one of them. The
   other gets a 422.
 - A macro changes the department before it first assigns the ticket.

@@ -126,7 +126,24 @@ module Escalated
       def mailbox_address(angles, bare)
         return address(bare) if angles.empty?
 
-        angles.size == 1 && bare.exclude?('@') ? address(angles.first) : ''
+        angles.size == 1 && bare.exclude?('@') ? address(without_comments(angles.first)) : ''
+      end
+
+      # Each comment outside quotes as a space, so one inside an address does
+      # not join its parts. An unclosed quote or comment leaves the text as is.
+      def without_comments(value)
+        result = +''.b
+        index = 0
+
+        while index < value.length
+          ending = ['"', '('].include?(value[index]) ? closing(value, index) : index
+          return value unless ending
+
+          result << (value[index] == '(' ? ' ' : value[index..ending])
+          index = ending + 1
+        end
+
+        result
       end
 
       # The address in the text, or '' when it is not exactly one.
@@ -143,7 +160,7 @@ module Escalated
         bytes.dup.force_encoding(Encoding::UTF_8).scrub
       end
 
-      private_class_method :parse, :closing, :mailbox_address, :address, :clean, :text
+      private_class_method :parse, :closing, :mailbox_address, :without_comments, :address, :clean, :text
     end
   end
 end

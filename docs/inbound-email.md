@@ -57,9 +57,11 @@ poll_imap:
   schedule: every minute
 ```
 
-A run handles up to 50 messages, oldest first, and marks each one read after its outcome is saved. If a run stops halfway, the next one continues with what is still unread. A message that cannot be read is recorded as failed and marked read.
+A run handles up to 50 messages, oldest first, and marks each one read after its outcome is saved. If a run stops halfway, the next one continues with what is still unread. A message that cannot be read is recorded as failed and marked read. After a database error the message stays unread and is tried again.
 
-Only one run at a time polls a mailbox. That lock is kept in `Rails.cache`, so use a cache store that all job processes share.
+A message the server refuses to hand over stays unread and does not count towards the 50; after 50 refusals the run stops. If the server refuses to mark a message read, the run goes on with the next one.
+
+Only one run at a time polls a mailbox. That lock is kept in `Rails.cache`, so use a cache store that all job processes share. A run whose lock disappears, for example because the cache was cleared, stops before its next message.
 
 ### Features
 

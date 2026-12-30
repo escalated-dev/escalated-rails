@@ -8,6 +8,7 @@ RSpec.describe Escalated::PollImapJob do
   let(:imap) { instance_double(Net::IMAP) }
   let(:mailbox) { {} }
   let(:seen) { [] }
+  let(:refusal) { Net::IMAP::NoResponseError.new(Struct.new(:data).new(Struct.new(:text).new('try later'))) }
 
   before do
     allow(Escalated.configuration).to receive_messages(
@@ -73,6 +74,32 @@ RSpec.describe Escalated::PollImapJob do
     expect(seen).to be_empty
   end
 
+  [ActiveRecord::Deadlocked, ActiveRecord::ConnectionNotEstablished].each do |error|
+    it "leaves a message unread and unrecorded after #{error}, and takes it on the next run" do
+      mailbox[7] = mail(7)
+      calls = 0
+      allow(Escalated::Services::NotificationService).to receive(:dispatch) do
+        raise error, 'try again' if (calls += 1) == 1
+      end
+
+      expect(described_class.new.perform).to include(processed: 0, failed: 1)
+      expect(seen).to be_empty
+      expect(Escalated::InboundEmail.count).to eq(0)
+
+      expect(described_class.new.perform).to include(processed: 1)
+      expect(seen).to eq([7])
+    end
+  end
+
+  it 'records a message with a value the database will not take' do
+    mailbox[7] = mail(7)
+    allow(Escalated::Services::NotificationService).to receive(:dispatch).and_raise(ActiveRecord::ValueTooLong)
+
+    described_class.new.perform
+    expect(seen).to eq([7])
+    expect(Escalated::InboundEmail.sole).to be_failed
+  end
+
   it 'records a message that cannot be read, marks it read and goes on' do
     mailbox.merge!(6 => nil, 7 => "Subject: no sender\r\n\r\nx", 8 => mail(8))
 
@@ -81,6 +108,39 @@ RSpec.describe Escalated::PollImapJob do
     failed = Escalated::InboundEmail.failed.order(:id)
     expect(failed.first.error_message).to start_with('IMAP UID 6, UIDVALIDITY 17: ')
     expect(failed.second.subject).to eq('no sender')
+  end
+
+  it 'goes on when the server will not mark a message read' do
+    mailbox.merge!(7 => mail(7), 8 => mail(8))
+    allow(imap).to receive(:uid_store) do |uid, *|
+      raise refusal if uid == 7
+
+      seen << uid
+    end
+
+    expect(described_class.new.perform).to include(processed: 2)
+    expect(seen).to eq([8])
+  end
+
+  it 'does not count refused downloads against the limit, up to a bound' do
+    stub_const('Escalated::Mail::Adapters::ImapAdapter::REFUSED_LIMIT', 2)
+    mailbox.merge!(5 => refusal, 7 => mail(7))
+    described_class.new.perform(limit: 1)
+    expect(seen).to eq([7])
+
+    mailbox.merge!(6 => refusal, 8 => mail(8))
+    described_class.new.perform(limit: 1)
+    expect(seen).to eq([7])
+  end
+
+  it 'stops when its lock is gone from the cache' do
+    mailbox.merge!(7 => mail(7), 8 => mail(8))
+    cache = ActiveSupport::Cache::MemoryStore.new
+    allow(Rails).to receive(:cache).and_return(cache)
+
+    Escalated::Mail::Adapters::ImapAdapter.new.poll { cache.clear || true }
+
+    expect(seen).to eq([7])
   end
 
   it 'does not count a lost connection against the message' do
@@ -92,7 +152,6 @@ RSpec.describe Escalated::PollImapJob do
   end
 
   it 'tries a message the server would not hand over again on the next poll' do
-    refusal = Net::IMAP::NoResponseError.new(Struct.new(:data).new(Struct.new(:text).new('try later')))
     mailbox.merge!(7 => refusal, 8 => mail(8))
 
     described_class.new.perform

@@ -48,12 +48,8 @@ module Escalated
       TIMEOUT_MANIFEST  = 15
 
       def initialize
-        @stdin  = nil
-        @stdout = nil
-        @stderr = nil
-        @pid    = nil
-        @wait_thr = nil
-        @rpc = nil
+        @stdin = @stdout = @stderr = nil
+        @pid = @wait_thr = @rpc = nil
 
         @context_handler = ContextHandler.new
         @context_handler.bridge = self

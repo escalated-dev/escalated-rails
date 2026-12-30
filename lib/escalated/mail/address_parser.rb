@@ -8,7 +8,7 @@ module Escalated
     # One pass over the value; a quote, comment or angle bracket that is never
     # closed is ordinary text, as providers also hand over decoded names.
     module AddressParser
-      ADDRESS = /\A(?:"(?:[^"\\\x00-\x1F]|\\[^\x00-\x1F])*+"|[^\s"<>()@,;:\\]++)@[^\s"<>()@,;:\\]++\z/n
+      ADDRESS = /\A("(?:[^"\\\x00-\x1F]|\\[^\x00-\x1F])*+"|[^\s"<>()@,;:\\]++)\s*+@\s*+([^\s"<>()@,;:\\]++)\z/n
 
       # Stands for a comment outside quotes; no longer in the value by then.
       COMMENT = "\x00".b.freeze
@@ -167,13 +167,15 @@ module Escalated
 
       # The address in the text, or '' when it is not exactly one. A comment
       # may stand beside the @, a dot or an end; elsewhere it would join two
-      # words, so there it leaves no address.
+      # words, so there it leaves no address. Whitespace beside the @ is dropped.
       def address(candidate)
         candidate = candidate.strip
         return '' if candidate.length > ADDRESS_LIMIT
 
         candidate = candidate.gsub(EDGE_COMMENTS, '')
-        candidate.exclude?(COMMENT) && candidate.match?(ADDRESS) ? candidate : ''
+        return '' if candidate.include?(COMMENT)
+
+        ADDRESS.match(candidate)&.captures&.join('@').to_s
       end
 
       def clean(name)

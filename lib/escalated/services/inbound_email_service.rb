@@ -222,7 +222,7 @@ module Escalated
           ticket = find_existing_ticket(message)
 
           if ticket && requester_sender?(ticket, message)
-            reply = add_reply_to_ticket(ticket, message)
+            reply = add_reply_to_ticket(ticket, message, retry_later: retry_later)
             [ticket, reply]
           else
             if ticket
@@ -302,7 +302,7 @@ module Escalated
         # reopen_on_reply[:requester] says (default: always, as before).
         #
         # @return [Escalated::Reply]
-        def add_reply_to_ticket(ticket, message)
+        def add_reply_to_ticket(ticket, message, retry_later:)
           author = ticket.requester
           body = get_sanitized_body(message,
                                     strip_quotes: Support::InboundEmailSettings.strip_quoted_requester_replies?)
@@ -316,7 +316,7 @@ module Escalated
                                                   is_system: false
                                                 })
 
-          store_attachments(reply, message.attachments)
+          store_attachments(reply, message.attachments, retry_later: retry_later)
           reopen_after_reply(ticket, :requester, author)
 
           Rails.logger.info(
@@ -384,7 +384,7 @@ module Escalated
             NotificationService.after_commit { NotificationService.dispatch(:ticket_created, ticket: ticket) }
           end
 
-          store_attachments(ticket, message.attachments)
+          store_attachments(ticket, message.attachments, retry_later: retry_later)
 
           Rails.logger.info(
             "[Escalated::InboundEmailService] Created ticket #{ticket.reference} from #{message.from_email}" \
@@ -398,7 +398,7 @@ module Escalated
         # limits: max_attachments in all, max_attachment_size_kb each, the
         # AttachmentService content types, and never BLOCKED_EXTENSIONS. A file
         # outside them is skipped and logged; the message is still kept.
-        def store_attachments(attachable, attachments)
+        def store_attachments(attachable, attachments, retry_later:)
           room = Escalated.configuration.max_attachments.to_i - attachable.attachments.count
 
           Array(attachments).each do |file|
@@ -413,7 +413,7 @@ module Escalated
               next
             end
 
-            store_attachment(attachable, data, filename, content_type)
+            store_attachment(attachable, data, filename, content_type, retry_later: retry_later)
             room -= 1
           end
         end
@@ -434,11 +434,13 @@ module Escalated
         end
 
         # In a savepoint, so a file that fails to store cannot undo the ticket.
-        def store_attachment(attachable, data, filename, content_type)
+        def store_attachment(attachable, data, filename, content_type, retry_later:)
           Escalated::ApplicationRecord.transaction(requires_new: true) do
             AttachmentService.store_content(attachable, data, filename: filename, content_type: content_type)
           end
         rescue StandardError => e
+          raise if retry_later && database_error?(e)
+
           Rails.logger.warn(
             "[Escalated::InboundEmailService] Could not store attachment #{filename}: #{e.class}: #{e.message}"
           )

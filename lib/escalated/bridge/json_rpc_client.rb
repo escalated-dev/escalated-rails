@@ -14,12 +14,15 @@ module Escalated
     class JsonRpcClient
       # Maximum message size: 10 MB
       MAX_MESSAGE_SIZE = 10 * 1024 * 1024
+      READ_SIZE = 64 * 1024
 
       # @param stdin  [IO]  writable pipe to the subprocess stdin
       # @param stdout [IO]  readable pipe from the subprocess stdout
       def initialize(stdin, stdout)
         @stdin  = stdin
         @stdout = stdout
+        # Read, but not yet a whole line.
+        @buffer = +''.b
         @next_id = 1
         # The ctx handler of each call being waited for, and answers to them
         # read by a call nested inside.
@@ -96,24 +99,36 @@ module Escalated
         write_line(payload)
       end
 
-      # Read one line from stdout (blocks until data is available or timeout).
+      # Read one line from stdout (blocks until a whole line is there or timeout).
+      # What came of an unfinished line is kept for the next read.
       # Returns nil on EOF/error and '' when nothing came in time.
       #
       # @param timeout_seconds [Integer]
       # @return [String, nil]
       def read_line(timeout_seconds)
-        ready = IO.select([@stdout], nil, nil, timeout_seconds)
-        return '' if ready.nil?
+        deadline = monotonic_now + timeout_seconds
 
-        line = @stdout.gets
-        return nil if line.nil?
+        until (ending = @buffer.index("\n"))
+          if @buffer.bytesize > MAX_MESSAGE_SIZE
+            @buffer.clear
+            raise 'JSON-RPC message exceeds maximum size of 10 MB'
+          end
+          return '' unless @stdout.wait_readable([deadline - monotonic_now, 0].max)
 
-        raise 'JSON-RPC message exceeds maximum size of 10 MB' if line.bytesize > MAX_MESSAGE_SIZE
+          # Never waits: it returns what is there.
+          @buffer << @stdout.readpartial(READ_SIZE)
+        end
 
-        line.chomp
+        @buffer.slice!(0..ending).force_encoding(Encoding::UTF_8).chomp
+      rescue EOFError
+        nil
       end
 
       private
+
+      def monotonic_now
+        Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      end
 
       # Block until we receive the response for expected_id, dispatching any
       # interleaved ctx.* requests to ctx_handler in the meantime.

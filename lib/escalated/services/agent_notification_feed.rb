@@ -18,7 +18,7 @@ module Escalated
         end
 
         # Stores a notification for an agent, unless they caused it, and
-        # broadcasts it on their channel while broadcasting is on.
+        # broadcasts it on their channel, once saved, while broadcasting is on.
         def notify(agent_id, type, ticket, data: {}, causer_id: nil)
           return unless available?
           return if agent_id.blank?
@@ -31,7 +31,7 @@ module Escalated
             data: data.merge('ticket_id' => ticket&.id, 'reference' => ticket&.reference).stringify_keys,
             created_at: Time.current
           )
-          broadcast(agent_id, row)
+          NotificationService.after_commit { broadcast(agent_id, row) }
           row
         end
 

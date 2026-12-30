@@ -86,6 +86,29 @@ RSpec.describe Escalated::Services::InboundEmailService do
     expect(dispatched).to eq([:ticket_created])
   end
 
+  it 'raises a database error while storing an attachment only for a caller that tries again' do
+    allow(Escalated::Services::AttachmentService).to receive(:store_content).and_raise(ActiveRecord::LockWaitTimeout)
+    file = { filename: 'a.txt', content_type: 'text/plain', data: 'text' }
+
+    expect { described_class.process(message(attachments: [file]), adapter_name: 'imap', retry_later: true) }
+      .to raise_error(ActiveRecord::LockWaitTimeout)
+    expect(Escalated::Ticket.count).to eq(0)
+    expect(process(message(attachments: [file]))).to be_processed
+  end
+
+  it 'announces a reply everywhere else when its mail cannot be queued' do
+    ticket = create(:escalated_ticket, requester: requester)
+    allow(Escalated.configuration).to receive(:notification_channels).and_return([:email])
+    allow(Escalated::TicketMailer).to receive(:reply_received).and_raise('queue is down')
+    allow(Escalated::Services::NotificationService).to receive(:dispatch)
+    allow(Escalated::Broadcasting).to receive(:reply_created)
+
+    expect(process(message(subject: "RE: [#{ticket.reference}] Question"))).to be_processed
+    expect(Escalated::TicketMailer).to have_received(:reply_received)
+    expect(Escalated::Services::NotificationService).to have_received(:dispatch).with(:reply_added, anything)
+    expect(Escalated::Broadcasting).to have_received(:reply_created)
+  end
+
   describe 'a redelivered message' do
     it 'returns the existing record instead of raising, and opens one ticket' do
       msg = message(message_id: '<redelivered@mail.example.net>')

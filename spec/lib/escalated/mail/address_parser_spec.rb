@@ -19,6 +19,8 @@ RSpec.describe Escalated::Mail::AddressParser do
     'jane@example.com, ' => ['', 'jane@example.com'],
     'Team: jane@example.com;' => ['', 'jane@example.com'],
     'Jane <jane@example.com (Work)>' => ['Jane', 'jane@example.com'],
+    "Jane < jane\r\n @ example.com >" => ['Jane', 'jane@example.com'],
+    '<"j @ d" @example.com>' => ['', '"j @ d"@example.com'],
     'Alice <alice(work)@example.com>' => ['Alice', 'alice@example.com'],
     'alice (work) @(x)example.(y)com' => ['', 'alice@example.com'],
     '<"a.(x)"@example.com>' => ['', '"a.(x)"@example.com'],

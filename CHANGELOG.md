@@ -47,7 +47,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A chat that two agents accept at the same moment goes to one of them. The
   other gets a 422.
 - Webhooks, broadcasts and mail about a ticket or reply made from an email go out
-  only once it is saved. In synced mode, so does every event for the cloud.
+  only once it is saved, and one that fails does not stop the others. In synced
+  mode, so does every event for the cloud.
 - Mail read over IMAP without an address in its To header, such as a blind copy,
   uses the address it was delivered to.
 - A chat transferred to an agent and a department at once goes only to an agent
@@ -67,6 +68,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   user. What a timed-out call still sends is not taken for the next one.
 - A plugin that logs a lot no longer stops the plugin runtime. Its log lines go to
   the Rails log.
+- A plugin runtime that stops in the middle of an answer no longer blocks the
+  other plugins past the time limit.
 - SDK plugin endpoints and webhooks receive the exact request body and the client
   address, so a plugin can check a webhook's signature.
 - A macro changes the department before it first assigns the ticket.

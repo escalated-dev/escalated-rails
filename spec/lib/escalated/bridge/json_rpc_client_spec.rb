@@ -32,6 +32,22 @@ RSpec.describe Escalated::Bridge::JsonRpcClient do
     [sent, host, answers].each(&:close)
   end
 
+  it 'times out on an unfinished line and reads the rest of it later' do
+    sent, host = IO.pipe
+    answers, runtime = IO.pipe
+    client = described_class.new(host, answers)
+    late = { jsonrpc: '2.0', id: 1, result: 'late' }.to_json
+    runtime.write(late[0, 10])
+
+    expect { Timeout.timeout(5) { client.call('endpoint', {}, 0.05, nil) } }.to raise_error(/JSON-RPC timeout/)
+    runtime.puts(late[10..])
+    runtime.puts({ jsonrpc: '2.0', id: 2, result: 'für mich' }.to_json)
+
+    expect(client.call('endpoint', {}, 5, nil)).to eq('für mich')
+  ensure
+    [sent, host, answers, runtime].each(&:close)
+  end
+
   it 'serves a callback of an outer call in its own context while a nested call waits' do
     sent, host = IO.pipe
     answers, runtime = IO.pipe

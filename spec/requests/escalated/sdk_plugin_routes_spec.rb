@@ -151,6 +151,15 @@ RSpec.describe 'SDK plugin pages, endpoints and webhooks', type: :request do
   describe 'webhooks' do
     let(:viewer) { nil }
 
+    it 'receive the exact body and the client address' do
+      raw = %({ "a":  1 }\n)
+      post '/support/webhooks/plugins/acme--plugin-crm/hook', params: raw,
+                                                              headers: { 'CONTENT_TYPE' => 'application/json' }
+
+      expect(response.parsed_body).to include('body' => { 'a' => 1 }, 'httpContract' => 1,
+                                              'rawBodyBase64' => [raw].pack('m0'), 'clientIp' => '127.0.0.1')
+    end
+
     it 'answer without auth on the slug, and 404 for an inactive plugin or the raw name' do
       post '/support/webhooks/plugins/acme--plugin-crm/hook', params: '{"a":1}',
                                                               headers: { 'CONTENT_TYPE' => 'application/json' }

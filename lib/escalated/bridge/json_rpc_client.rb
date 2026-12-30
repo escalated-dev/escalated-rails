@@ -21,6 +21,10 @@ module Escalated
         @stdin  = stdin
         @stdout = stdout
         @next_id = 1
+        # The calls being waited for, and answers to them read by a call
+        # nested inside.
+        @waiting = []
+        @answers = {}
       end
 
       # Send a JSON-RPC request and block until the matching response arrives.
@@ -44,8 +48,12 @@ module Escalated
           'id' => id
         )
 
+        @waiting << id
         write_line(message)
         wait_for_response(id, timeout_seconds, ctx_handler)
+      ensure
+        @waiting.delete(id)
+        @answers.delete(id)
       end
 
       # Send a JSON-RPC notification (no response expected).
@@ -118,6 +126,8 @@ module Escalated
         deadline = Time.zone.now + timeout_seconds
 
         loop do
+          return answer_result(@answers[expected_id]) if @answers.key?(expected_id)
+
           remaining = deadline - Time.zone.now
 
           raise "JSON-RPC timeout waiting for response to request ##{expected_id}" if remaining <= 0
@@ -150,21 +160,22 @@ module Escalated
 
           msg_id = decoded['id'].to_i
 
-          if msg_id == expected_id
-            if decoded.key?('error')
-              err = decoded['error']
-              raise "JSON-RPC error from plugin runtime: #{err['message'] || 'unknown error'}"
-            end
-
-            return decoded['result']
+          if @waiting.include?(msg_id)
+            @answers[msg_id] = decoded
+            next
           end
 
-          # Response to a different request — should not happen in the
-          # synchronous single-threaded model, but log and skip.
+          # The late answer to a call that timed out.
           Rails.logger.warn(
             "[Escalated::Bridge] Unexpected response id (expected #{expected_id}, got #{msg_id})"
           )
         end
+      end
+
+      def answer_result(answer)
+        return answer['result'] unless answer.key?('error')
+
+        raise "JSON-RPC error from plugin runtime: #{answer['error']['message'] || 'unknown error'}"
       end
 
       # Handle an incoming JSON-RPC request from the plugin runtime.
@@ -178,6 +189,11 @@ module Escalated
         params = message['params'] || {}
 
         begin
+          # Left over from a call that timed out: not for the plugin or user
+          # served now.
+          call_id = params['host_call_id']
+          raise 'The host call has ended.' if call_id && @waiting.exclude?(call_id.to_i)
+
           result = ctx_handler.call(method, params)
           respond(id, result) unless id.nil?
         rescue StandardError => e

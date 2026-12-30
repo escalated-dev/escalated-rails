@@ -52,14 +52,24 @@ while (line = $stdin.gets)
 
   if method == 'action' && params['hook'] == 'test.ctx'
     manifests.each do |m|
-      answer = host_call.call('ctx.config.set', { 'plugin' => m['name'], 'data' => { 'seen' => true } })
+      answer = host_call.call('ctx.config.set', {
+                                'plugin' => m['name'], 'data' => { 'seen' => true }, 'host_call_id' => message['id']
+                              })
       record.call('method' => 'ctx-answer', 'plugin' => m['name'], 'answer' => answer)
     end
   end
 
+  if method == 'action' && params['hook'] == 'test.stderr'
+    3000.times { warn 'x' * 100 }
+    record.call('method' => 'stderr-written')
+  end
+
   result = case method
-           when 'handshake' then { 'compatible' => true, 'protocol_version' => '1.0' }
-           when 'manifest' then manifests
+           when 'handshake'
+             { 'protocol_version' => '1.0', 'runtime_version' => '0.2.2',
+               'compatible' => params['protocol_version'] == '1.0', 'http_contract_versions' => [1],
+               'host_call_ids' => true, 'active_plugin_lists' => true }
+           when 'manifest' then manifests.to_h { |m| [m['name'], m] } # rubocop:disable Rails/IndexBy -- plain Ruby
            when 'filter' then params['value']
            when 'endpoint', 'webhook'
              if params['path'] == '/boom'
@@ -67,7 +77,8 @@ while (line = $stdin.gets)
                                   'error' => { 'code' => -32_000, 'message' => 'secret stack detail' })
                next
              end
-             params.slice('plugin', 'path', 'params', 'query', 'headers', 'body')
+             params.slice('plugin', 'path', 'params', 'query', 'headers', 'body', 'httpContract', 'rawBodyBase64',
+                          'clientIp')
            when 'badge' then 5
            else { 'ok' => true }
            end

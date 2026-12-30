@@ -48,10 +48,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   other gets a 422.
 - Webhooks, broadcasts and mail about a ticket or reply made from an email go out
   only once it is saved.
+- A newsletter paused after too many bounces is no longer mailed.
 - Two runs of `escalated:newsletters:dispatch` at the same time no longer send a
   newsletter twice.
 - A newsletter that cannot be planned stays scheduled and no longer keeps the
   others from being sent. `escalated:newsletters:dispatch` fails at the end.
+- SDK plugins load again: the plugin runtime is started from the file it ships and
+  its list of plugins is read as it sends it.
+- Calls to the plugin runtime run one after another, each for its own plugin and
+  user. What a timed-out call still sends is not taken for the next one.
+- A plugin that logs a lot no longer stops the plugin runtime. Its log lines go to
+  the Rails log.
+- SDK plugin endpoints and webhooks receive the exact request body and the client
+  address, so a plugin can check a webhook's signature.
 - A macro changes the department before it first assigns the ticket.
 
 ### Changed

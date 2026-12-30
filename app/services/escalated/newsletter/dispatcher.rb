@@ -21,7 +21,9 @@ module Escalated
         batch_size = [Escalated.configuration.newsletter_batch_size, remaining_capacity].min
 
         ids = Escalated::NewsletterDelivery.transaction do
+          # Not those of a newsletter paused after too many bounces.
           scope = Escalated::NewsletterDelivery.pending
+                                               .where(newsletter_id: Escalated::Newsletter.where(status: 'sending'))
           scope = scope.where('next_attempt_at IS NULL OR next_attempt_at <= ?', Time.current)
           rows = scope.order(:id)
                       .lock('FOR UPDATE')

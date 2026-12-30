@@ -65,4 +65,39 @@ RSpec.describe Escalated::Bridge::PluginBridge do
     runtime { raise 'cron failed' }
     expect(bridge.cron('@acme/crm', '* * * * *')).to be(false)
   end
+
+  it 'serves simultaneous calls one after another, each as its own user' do
+    other = create(:user, :agent)
+    runtime do |_m, _p, handler|
+      before = handler.call('ctx.currentUser', {})['id']
+      sleep 0.05
+      "#{before} #{handler.call('ctx.currentUser', {})['id']}"
+    end
+    allow(Escalated::Bridge::SdkPluginActivation).to receive(:active?).and_return(true)
+
+    answers = [user, other].map { |viewer| Thread.new { bridge.badge('@acme/crm', 'Inbox', user: viewer) } }
+                           .map(&:value)
+
+    expect(answers).to eq(["#{user.id} #{user.id}", "#{other.id} #{other.id}"])
+  end
+
+  it 'serves a call nested in another and then goes on as the first user' do
+    other = create(:user, :agent)
+    runtime do |_m, params, handler|
+      inner = bridge.badge('@acme/crm', 'Inner', user: other) if params['component'] == 'Outer'
+      [inner, handler.call('ctx.currentUser', {})['id']].compact.join(' ')
+    end
+
+    expect(bridge.badge('@acme/crm', 'Outer', user: user)).to eq("#{other.id} #{user.id}")
+  end
+
+  it 'starts the file the runtime package ships' do
+    allow(bridge).to receive(:runtime_available?).and_return(true)
+    allow(Open3).to receive(:popen3).and_raise(Errno::ENOENT)
+
+    bridge.boot
+
+    expect(Open3).to have_received(:popen3)
+      .with('node node_modules/@escalated-dev/plugin-runtime/build/bin/escalated-plugins.js', chdir: Rails.root.to_s)
+  end
 end

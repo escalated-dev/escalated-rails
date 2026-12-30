@@ -20,24 +20,12 @@ module Escalated
 
         batch_size = [Escalated.configuration.newsletter_batch_size, remaining_capacity].min
 
-        ids = Escalated::NewsletterDelivery.transaction do
-          scope = Escalated::NewsletterDelivery.pending
-          scope = scope.where('next_attempt_at IS NULL OR next_attempt_at <= ?', Time.current)
-          rows = scope.order(:id)
-                      .lock('FOR UPDATE')
-                      .limit(batch_size)
-                      .pluck(:id)
-          if rows.any?
-            Escalated::NewsletterDelivery.where(id: rows).update_all(
-              status: 'queued',
-              claimed_at: Time.current
-            )
-          end
-          rows
-        end
+        claimable.order(:id).limit(batch_size).pluck(:id).each do |id|
+          # A long batch may run into the next minute or beside another run.
+          break if rate_limit_remaining <= 0
 
-        ids.each do |id|
-          delivery = Escalated::NewsletterDelivery.find_by(id: id)
+          # Gone when its contact was deleted meanwhile.
+          delivery = Escalated::NewsletterDelivery.find_by(id: id) if claim(id)
           dispatch_one(delivery) if delivery
         end
 
@@ -50,6 +38,21 @@ module Escalated
       end
 
       private
+
+      # Pending, due, and of a newsletter that is being sent: not one paused
+      # after too many bounces.
+      def claimable
+        Escalated::NewsletterDelivery
+          .pending
+          .where(newsletter_id: Escalated::Newsletter.where(status: 'sending').select(:id))
+          .where('next_attempt_at IS NULL OR next_attempt_at <= ?', Time.current)
+      end
+
+      # Right before it is mailed, so no other run mails it too and a pause
+      # stops the rest of the batch.
+      def claim(id)
+        claimable.where(id: id).update_all(status: 'queued', claimed_at: Time.current) == 1
+      end
 
       def dispatch_one(delivery)
         delivery_full = Escalated::NewsletterDelivery
@@ -165,7 +168,8 @@ module Escalated
       end
 
       def rate_counter_value
-        self.class.rate_counters[rate_limit_key] || Rails.cache.read(rate_limit_key).to_i
+        # Another process may have sent more than this one.
+        [self.class.rate_counters[rate_limit_key].to_i, Rails.cache.read(rate_limit_key).to_i].max
       rescue StandardError
         self.class.rate_counters[rate_limit_key].to_i
       end

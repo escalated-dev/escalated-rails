@@ -8,6 +8,34 @@ module Escalated
   module Services
     class NotificationService
       class << self
+        # Run the block once every open transaction has committed, never after
+        # a rollback; at once when none is open. What it announces is saved by
+        # then, so a deferred block that raises is logged.
+        def after_commit
+          deferred = false
+          ActiveRecord.after_all_transactions_commit do
+            yield
+          rescue StandardError => e
+            raise unless deferred
+
+            Rails.logger.error("[Escalated::NotificationService] Announcement failed: #{e.class}: #{e.message}")
+          end
+          deferred = true
+        end
+
+        # dispatch after the commit. Webhooks, plugins and the conditions of
+        # workflows still get the ticket as it is now, as :ticket_at_event.
+        def dispatch_after_commit(event, payload)
+          at_event = nil
+          after_commit { dispatch(event, at_event ? payload.merge(ticket_at_event: at_event) : payload) }
+          at_event = snapshot(payload[:ticket])
+        end
+
+        # A copy of the ticket as it is now.
+        def snapshot(ticket)
+          ticket.is_a?(Escalated::Ticket) ? ticket.class.instantiate(ticket.attributes_for_database) : ticket
+        end
+
         def dispatch(event, payload = {})
           # Suppress all notifications during a bulk import to avoid triggering
           # SLA timers, automations, and outbound emails for imported records.
@@ -18,7 +46,7 @@ module Escalated
           notify_followers(event, payload) if should_notify_followers?(event)
           instrument_event(event, payload)
           fire_hooks(event, payload)
-          PluginActions.deliver(event, payload)
+          PluginActions.deliver(event, payload.merge(ticket: payload[:ticket_at_event] || payload[:ticket]))
           # The agents' in-app notifications (ADR 2026-11-05-agent-panel-data).
           AgentNotificationFeed.deliver(event, payload)
         end
@@ -89,7 +117,7 @@ module Escalated
           }
 
           if payload[:ticket]
-            ticket = payload[:ticket]
+            ticket = payload[:ticket_at_event] || payload[:ticket]
             data[:data][:ticket] = {
               id: ticket.respond_to?(:id) ? ticket.id : nil,
               reference: ticket.respond_to?(:reference) ? ticket.reference : nil,

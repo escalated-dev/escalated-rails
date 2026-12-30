@@ -53,6 +53,12 @@ module Escalated
       invalid_list_filters(errors, fallback)
     end
 
+    def invalid_assignee(error)
+      admin = controller_path.start_with?('escalated/admin/')
+      invalid_list_filters({ 'agent_id' => [error.message] },
+                           admin ? escalated.admin_tickets_path : escalated.agent_tickets_path)
+    end
+
     def apply_middleware
       return apply_embedded_admin_middleware if escalated_embedded_request?
 

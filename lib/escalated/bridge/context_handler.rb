@@ -27,10 +27,25 @@ module Escalated
       # viewer); nil means no user.
       attr_accessor :acting_user
 
+      # Whether the runtime names the host call each ctx.* call belongs to.
+      attr_writer :call_ids
+
       def initialize
         @current_plugin = ''
         @bridge         = nil
         @acting_user    = nil
+        @call_ids       = false
+      end
+
+      # Run the block with ctx.* calls acting for this plugin and user, then
+      # restore those of the call it is nested in.
+      def serve(plugin, user: nil)
+        before = [@current_plugin, @acting_user]
+        @current_plugin = plugin
+        @acting_user = user
+        yield
+      ensure
+        @current_plugin, @acting_user = before
       end
 
       # Dispatch a ctx.* method call from the runtime to the appropriate handler.
@@ -39,6 +54,11 @@ module Escalated
       # @param params [Hash]
       # @return [Object]
       def call(method, params)
+        # Made outside any host call, by a timer say: not the served user's.
+        if @call_ids && @acting_user && !params.key?('host_call_id')
+          return serve(@current_plugin) { call(method, params) }
+        end
+
         refuse_inactive_plugin!(method, params)
 
         case method

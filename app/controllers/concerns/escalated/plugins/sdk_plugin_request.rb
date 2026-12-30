@@ -25,6 +25,12 @@ module Escalated
         {}
       end
 
+      # HTTP contract version 1 of the plugin runtime: the body byte for byte,
+      # which a signature is checked against, and the client's address.
+      def http_contract
+        { httpContract: 1, rawBodyBase64: [request.raw_post.to_s].pack('m0'), clientIp: request.remote_ip }
+      end
+
       # The request's headers, lower-case, without the browser's credentials
       # or proxy headers.
       def plugin_headers

@@ -16,7 +16,12 @@ module Escalated
     #     cron: "*/5 * * * *",
     #     class: "Escalated::PollImapJob"
     #   )
-    def perform
+    #
+    # A run takes up to `limit` unread messages, oldest first. Each is marked
+    # read once there is a record of the outcome in the inbound emails, a
+    # failed one included, so one bad message is not tried forever. After a
+    # database error it stays unread and is tried again on the next run.
+    def perform(limit: Escalated::Mail::Adapters::ImapAdapter::BATCH_LIMIT)
       unless Escalated.configuration.inbound_email_enabled
         Rails.logger.debug('[Escalated::PollImapJob] Inbound email is disabled, skipping')
         return
@@ -34,37 +39,59 @@ module Escalated
 
       Rails.logger.info('[Escalated::PollImapJob] Polling IMAP mailbox...')
 
-      adapter = Escalated::Mail::Adapters::ImapAdapter.new
-      messages = adapter.fetch_messages
-
-      Rails.logger.info("[Escalated::PollImapJob] Found #{messages.size} unread messages")
-
       processed = 0
       failed = 0
 
-      messages.each do |message|
-        result = Services::InboundEmailService.process(message, adapter_name: 'imap')
+      unread = Escalated::Mail::Adapters::ImapAdapter.new.poll(limit: limit) do |message, error, *ids|
+        next :recorded if recorded?(message, ids.last)
 
-        if result&.processed?
-          processed += 1
-        else
-          failed += 1
-        end
-      rescue StandardError => e
-        failed += 1
-        Rails.logger.error(
-          "[Escalated::PollImapJob] Failed to process message from #{message.from_email}: #{e.message}"
-        )
+        record = process_message(message, error, *ids)
+        record&.processed? ? processed += 1 : failed += 1
+
+        # One still pending is offered again later.
+        record.present? && (!record.pending? || record.ticket_id.present?)
       end
 
       Rails.logger.info(
-        "[Escalated::PollImapJob] Completed: #{processed} processed, #{failed} failed out of #{messages.size} total"
+        "[Escalated::PollImapJob] Completed: #{processed} processed, #{failed} failed out of #{unread} unread"
       )
 
-      { total: messages.size, processed: processed, failed: failed }
+      { total: processed + failed, processed: processed, failed: failed }
     end
 
     private
+
+    # Whether an earlier run saved the outcome but could not mark it read.
+    def recorded?(message, delivery_id)
+      ids = [message&.message_id, delivery_id].compact_blank
+      ids.any? && InboundEmail.where(message_id: ids).where.not(status: :pending).exists?
+    rescue StandardError => e
+      Rails.logger.warn("[Escalated::PollImapJob] Could not look up #{delivery_id}: #{e.message}")
+      false
+    end
+
+    # The record of one message, or nil after a database error, which says
+    # nothing about the message.
+    def process_message(message, error, mailbox_id, delivery_id)
+      raise error if message.nil?
+
+      Services::InboundEmailService.process(message, adapter_name: 'imap', retry_later: true) ||
+        raise(ArgumentError, 'The message has no sender or recipient.')
+    rescue StandardError => e
+      Rails.logger.error("[Escalated::PollImapJob] Failed to process #{mailbox_id}: #{e.message}")
+      return if Services::InboundEmailService.database_error?(e)
+
+      record_unreadable(e, message, mailbox_id, delivery_id)
+    end
+
+    def record_unreadable(error, message, mailbox_id, delivery_id)
+      Services::InboundEmailService.record_unreadable(
+        'imap', error, message: message, mailbox_id: mailbox_id, message_id: delivery_id
+      )
+    rescue StandardError => e
+      Rails.logger.error("[Escalated::PollImapJob] Could not record #{mailbox_id}: #{e.message}")
+      nil
+    end
 
     def imap_configured?
       config = Escalated.configuration

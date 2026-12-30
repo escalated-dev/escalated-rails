@@ -14,13 +14,22 @@ module Escalated
     class JsonRpcClient
       # Maximum message size: 10 MB
       MAX_MESSAGE_SIZE = 10 * 1024 * 1024
+      READ_SIZE = 64 * 1024
+      # Seconds for a message that belongs to no call with a deadline of its own.
+      WRITE_TIMEOUT = 5
 
       # @param stdin  [IO]  writable pipe to the subprocess stdin
       # @param stdout [IO]  readable pipe from the subprocess stdout
       def initialize(stdin, stdout)
         @stdin  = stdin
         @stdout = stdout
+        # Read, but not yet a whole line.
+        @buffer = +''.b
         @next_id = 1
+        # The ctx handler of each call being waited for, and answers to them
+        # read by a call nested inside.
+        @waiting = {}
+        @answers = {}
       end
 
       # Send a JSON-RPC request and block until the matching response arrives.
@@ -34,6 +43,7 @@ module Escalated
       # @return [Object] The JSON-RPC result
       # @raise [RuntimeError] On timeout or protocol error
       def call(method, params, timeout_seconds, ctx_handler)
+        deadline = monotonic_now + timeout_seconds
         id = @next_id
         @next_id += 1
 
@@ -44,8 +54,12 @@ module Escalated
           'id' => id
         )
 
-        write_line(message)
-        wait_for_response(id, timeout_seconds, ctx_handler)
+        @waiting[id] = ctx_handler
+        write_line(message, deadline)
+        wait_for_response(id, deadline, ctx_handler)
+      ensure
+        @waiting.delete(id)
+        @answers.delete(id)
       end
 
       # Send a JSON-RPC notification (no response expected).
@@ -88,37 +102,50 @@ module Escalated
         write_line(payload)
       end
 
-      # Read one line from stdout (blocks until data is available or timeout).
-      # Returns nil on EOF/error.
+      # Read one line from stdout (blocks until a whole line is there or timeout).
+      # What came of an unfinished line is kept for the next read.
+      # Returns nil on EOF/error and '' when nothing came in time.
       #
       # @param timeout_seconds [Integer]
       # @return [String, nil]
       def read_line(timeout_seconds)
-        ready = IO.select([@stdout], nil, nil, timeout_seconds)
-        return nil if ready.nil?
+        deadline = monotonic_now + timeout_seconds
 
-        line = @stdout.gets
-        return nil if line.nil?
+        until (ending = @buffer.index("\n")) || @buffer.bytesize > MAX_MESSAGE_SIZE
+          remaining = deadline - monotonic_now
+          return '' unless remaining.positive? && @stdout.wait_readable(remaining)
 
+          # Never waits: it returns what is there.
+          @buffer << @stdout.readpartial(READ_SIZE)
+        end
+
+        # Without an ending, all of it.
+        line = @buffer.slice!(0..ending)
         raise 'JSON-RPC message exceeds maximum size of 10 MB' if line.bytesize > MAX_MESSAGE_SIZE
 
-        line.chomp
+        line.force_encoding(Encoding::UTF_8).chomp
+      rescue EOFError
+        nil
       end
 
       private
+
+      def monotonic_now
+        Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      end
 
       # Block until we receive the response for expected_id, dispatching any
       # interleaved ctx.* requests to ctx_handler in the meantime.
       #
       # @param expected_id     [Integer]
-      # @param timeout_seconds [Integer]
+      # @param deadline        [Float]   on the monotonic clock
       # @param ctx_handler     [#call]
       # @return [Object]
-      def wait_for_response(expected_id, timeout_seconds, ctx_handler)
-        deadline = Time.zone.now + timeout_seconds
-
+      def wait_for_response(expected_id, deadline, ctx_handler)
         loop do
-          remaining = deadline - Time.zone.now
+          return answer_result(@answers[expected_id]) if @answers.key?(expected_id)
+
+          remaining = deadline - monotonic_now
 
           raise "JSON-RPC timeout waiting for response to request ##{expected_id}" if remaining <= 0
 
@@ -150,21 +177,22 @@ module Escalated
 
           msg_id = decoded['id'].to_i
 
-          if msg_id == expected_id
-            if decoded.key?('error')
-              err = decoded['error']
-              raise "JSON-RPC error from plugin runtime: #{err['message'] || 'unknown error'}"
-            end
-
-            return decoded['result']
+          if @waiting.key?(msg_id)
+            @answers[msg_id] = decoded
+            next
           end
 
-          # Response to a different request — should not happen in the
-          # synchronous single-threaded model, but log and skip.
+          # The late answer to a call that timed out.
           Rails.logger.warn(
             "[Escalated::Bridge] Unexpected response id (expected #{expected_id}, got #{msg_id})"
           )
         end
+      end
+
+      def answer_result(answer)
+        return answer['result'] unless answer.key?('error')
+
+        raise "JSON-RPC error from plugin runtime: #{answer['error']['message'] || 'unknown error'}"
       end
 
       # Handle an incoming JSON-RPC request from the plugin runtime.
@@ -178,6 +206,12 @@ module Escalated
         params = message['params'] || {}
 
         begin
+          # Served in the context of the call it belongs to, which may be one
+          # that the present call is nested in; one that timed out has none.
+          call_id = params['host_call_id']
+          ctx_handler = @waiting[call_id.to_i] if call_id
+          raise 'The host call has ended.' if ctx_handler.nil?
+
           result = ctx_handler.call(method, params)
           respond(id, result) unless id.nil?
         rescue StandardError => e
@@ -186,16 +220,27 @@ module Escalated
         end
       end
 
-      # Write a newline-terminated line to the subprocess stdin.
+      # Write a newline-terminated line to the subprocess stdin. When the
+      # runtime does not take it in time, half a line may be left there, so
+      # stdin is closed and the runtime has to be started again.
       #
-      # @param data [String]
-      def write_line(data)
+      # @param data     [String]
+      # @param deadline [Float]  on the monotonic clock
+      def write_line(data, deadline = monotonic_now + WRITE_TIMEOUT)
         raise 'Plugin runtime stdin is not available' unless @stdin && !@stdin.closed?
 
-        written = @stdin.write("#{data}\n")
-        raise 'Failed to write to plugin runtime stdin' unless written
-
-        @stdin.flush
+        rest = "#{data}\n".b
+        until rest.empty?
+          written = @stdin.write_nonblock(rest, exception: false)
+          if written != :wait_writable
+            rest = rest.byteslice(written..)
+          elsif (remaining = deadline - monotonic_now).positive?
+            @stdin.wait_writable(remaining)
+          else
+            @stdin.close
+            raise 'JSON-RPC timeout writing to the plugin runtime'
+          end
+        end
       end
     end
   end

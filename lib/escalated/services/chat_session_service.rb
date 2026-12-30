@@ -39,25 +39,32 @@ module Escalated
 
           # Try to auto-assign an agent
           agent_id = ChatRoutingService.find_available_agent(department_id: params[:department_id], ticket: ticket)
-          assign_agent(session, agent_id) if agent_id
+          assign_agent(session, agent_id, only_waiting: true) if agent_id
 
           Escalated::Broadcasting.chat_started(ticket, session)
 
           { ticket: ticket, session: session }
         end
 
-        def assign_agent(session, agent_id)
-          raise ArgumentError, 'Agent cannot access this ticket' unless TicketAccess.eligible_agent?(agent_id,
-                                                                                                     session.ticket)
-
-          session.update!(
-            agent_id: agent_id,
-            status: 'active',
-            started_at: Time.current
-          )
-
+        # With only_waiting, nil when the chat is no longer waiting: of two
+        # agents accepting together, one gets it.
+        def assign_agent(session, agent_id, only_waiting: false)
           ticket = session.ticket
-          ticket.update!(assigned_to: agent_id, status: :in_progress)
+          assigned = session.with_lock do
+            # The lock reloads the session, and the acting agent may not be
+            # able to load the ticket again after transferring it.
+            session.ticket = ticket
+            next false if only_waiting && !session.waiting?
+
+            # As it is now: a transfer may have moved it since it was read.
+            ticket.lock!
+            eligible = TicketAccess.eligible_agent?(agent_id, ticket)
+            raise ArgumentError, 'Agent cannot access this ticket' unless eligible
+
+            session.update!(agent_id: agent_id, status: 'active', started_at: Time.current)
+            ticket.update!(assigned_to: agent_id, status: :in_progress)
+          end
+          return nil unless assigned
 
           Escalated::Broadcasting.chat_assigned(ticket, session, agent_id)
           announce(:chat_assigned, session, agent_id: agent_id.to_s)
@@ -94,24 +101,29 @@ module Escalated
           new_agent_id = new_agent_id.presence
           department_id = department_id.presence
           raise ArgumentError, 'Provide an agent or a department' if new_agent_id.nil? && department_id.nil?
-          if new_agent_id && !TicketAccess.eligible_agent?(new_agent_id, session.ticket)
-            raise ArgumentError, 'Agent cannot access this ticket'
-          end
 
-          old_agent_id = session.agent_id
+          old_agent_id = nil
           ticket = session.ticket
-          ticket.update!(department_id: department_id) if department_id
+          # The locks of assign_agent, so nobody accepts the chat halfway.
+          session.with_lock do
+            session.ticket = ticket
+            ticket.lock!
+            # Against the department the ticket goes to.
+            target = ticket.dup
+            target.department_id = department_id if department_id
+            if new_agent_id && !TicketAccess.eligible_agent?(new_agent_id, target)
+              raise ArgumentError, 'Agent cannot access this ticket'
+            end
+
+            old_agent_id = session.agent_id
+            ticket.update!(department_id: department_id) if department_id
+            session.update!(agent_id: new_agent_id, status: new_agent_id ? 'active' : 'waiting')
+            ticket.update!(assigned_to: new_agent_id)
+          end
 
           capacity = CapacityService.new
           capacity.decrement_load(old_agent_id, channel: 'chat') if old_agent_id
-          if new_agent_id
-            session.update!(agent_id: new_agent_id, status: 'active')
-            ticket.update!(assigned_to: new_agent_id)
-            capacity.increment_load(new_agent_id, channel: 'chat')
-          else
-            session.update!(agent_id: nil, status: 'waiting')
-            ticket.update!(assigned_to: nil)
-          end
+          capacity.increment_load(new_agent_id, channel: 'chat') if new_agent_id
 
           Escalated::Broadcasting.chat_transferred(ticket, session, old_agent_id, new_agent_id)
           announce(:chat_transferred, session, previous_agent_id: old_agent_id&.to_s, agent_id: new_agent_id&.to_s,
@@ -119,7 +131,7 @@ module Escalated
 
           unless new_agent_id
             routed = ChatRoutingService.find_available_agent(department_id: department_id, ticket: ticket)
-            assign_agent(session, routed) if routed
+            assign_agent(session, routed, only_waiting: true) if routed
           end
 
           session

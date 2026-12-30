@@ -14,7 +14,32 @@ module Escalated
         @bounces = bounces
       end
 
-      def plan(newsletter)
+      # All or nothing: after an error the newsletter is still scheduled and
+      # has no deliveries. Checked on the locked row, so a newsletter is
+      # planned once even when two callers have loaded it.
+      #
+      # @param due [Boolean] only when it is scheduled and its time has come
+      def plan(newsletter, due: false)
+        Escalated::Newsletter.transaction do
+          newsletter.lock!
+          plan_deliveries(newsletter) if due ? due?(newsletter) : unplanned?(newsletter)
+        end
+      end
+
+      private
+
+      def due?(newsletter)
+        newsletter.status == 'scheduled' && newsletter.scheduled_at.present? &&
+          newsletter.scheduled_at <= Time.current
+      end
+
+      # Sent at once, a newsletter is saved as sending before it is planned.
+      def unplanned?(newsletter)
+        %w[draft scheduled].include?(newsletter.status) ||
+          (newsletter.status == 'sending' && newsletter.deliveries.none?)
+      end
+
+      def plan_deliveries(newsletter)
         newsletter.update!(status: 'sending')
 
         contact_ids = @segments.resolve_sendable(newsletter.target_list)

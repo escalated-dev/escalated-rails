@@ -505,6 +505,7 @@ Escalated::Engine.routes.draw do
       get :login, as: :login
       get 'saml/metadata', action: :metadata, as: :saml_metadata
       post 'saml/acs', action: :saml_acs, as: :saml_acs
+      get :complete, as: :complete
       get 'oauth/callback', action: :oauth_callback, as: :oauth_callback
       match 'jwt/callback', action: :jwt_callback, via: %i[get post], as: :jwt_callback
     end

@@ -63,6 +63,24 @@ RSpec.describe Escalated::PurgeExpiredDataJob do
     expect(Escalated::Ticket.exists?(old_closed.id)).to be(false)
   end
 
+  it 'empties the inbound emails of a purged ticket and keeps their Message-ID' do
+    reply = create(:escalated_reply, ticket: old_closed)
+    mail = { from_email: 'owner@example.com', from_name: 'Owner', to_email: 'support@example.com', subject: 'Private',
+             body_text: 'secret', body_html: '<p>secret</p>', raw_headers: 'From: owner@example.com', adapter: 'imap',
+             status: :processed }
+    purged = Escalated::InboundEmail.create!(mail.merge(message_id: '<1@x>', ticket: old_closed, reply: reply))
+    kept = Escalated::InboundEmail.create!(mail.merge(message_id: '<2@x>', ticket: recent_closed))
+    retain(closed_tickets: '1_year')
+
+    described_class.perform_now
+
+    expect(Escalated::Ticket.exists?(old_closed.id)).to be(false)
+    expect(purged.reload).to have_attributes(message_id: '<1@x>', ticket_id: nil, reply_id: nil, from_email: '',
+                                             from_name: nil, to_email: '', subject: '', body_text: nil,
+                                             body_html: nil, raw_headers: nil, status: 'processed')
+    expect(kept.reload).to have_attributes(from_email: 'owner@example.com', body_text: 'secret')
+  end
+
   it 'deletes attachments past their retention' do
     retain(attachments: '3_years')
 

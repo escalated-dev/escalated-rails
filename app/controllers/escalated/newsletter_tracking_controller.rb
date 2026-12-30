@@ -24,6 +24,11 @@ module Escalated
       decoded = decode_destination(params[:u].to_s)
       return render plain: 'Bad request', status: :bad_request unless decoded
 
+      # Only on to links that were in the newsletter, never to any address.
+      unless Escalated::Newsletter::Renderer.new.tracked_link?(params[:token].to_s, decoded, params[:s].to_s)
+        return render plain: 'This link is not valid.', status: :bad_request
+      end
+
       Escalated::Newsletter::Tracker.new.record_click(params[:token], decoded)
       redirect_to decoded, allow_other_host: true
     end

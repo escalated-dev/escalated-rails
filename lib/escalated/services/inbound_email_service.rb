@@ -15,13 +15,24 @@ module Escalated
         dll so dylib
       ].freeze
 
+      # How long a record may stay pending before a redelivery takes it over.
+      ABANDONED_AFTER = 10.minutes
+
+      # Errors of the database rather than of the message, such as a lost
+      # connection, a lock timeout or a deadlock. The exceptions are values the
+      # database will never take.
+      DATABASE_ERRORS = [ActiveRecord::ConnectionNotEstablished, ActiveRecord::StatementInvalid].freeze
+      REFUSED_VALUES = [ActiveRecord::ValueTooLong, ActiveRecord::RangeError, ActiveRecord::NotNullViolation].freeze
+
       class << self
         # Process an inbound email message and create/reply to a ticket.
         #
         # @param message [Escalated::Mail::InboundMessage] the parsed email message
         # @param adapter_name [String] the name of the adapter that parsed this message
+        # @param retry_later [Boolean] raise a database error and keep no
+        #   record, for a caller that will offer the message again
         # @return [Escalated::InboundEmail] the inbound email record
-        def process(message, adapter_name: 'unknown')
+        def process(message, adapter_name: 'unknown', retry_later: false)
           unless Escalated.configuration.inbound_email_enabled
             Rails.logger.info('[Escalated::InboundEmailService] Inbound email is disabled, skipping')
             return nil
@@ -37,14 +48,15 @@ module Escalated
           # answer 500 on every retry.
           if message.message_id.present?
             existing = Escalated::InboundEmail.find_by(message_id: message.message_id)
-            if existing
+            abandoned = existing && take_over_abandoned?(existing)
+            if existing && !abandoned
               Rails.logger.info("[Escalated::InboundEmailService] Duplicate message_id: #{message.message_id}")
               return existing
             end
           end
 
           # Create the inbound email record for tracking
-          inbound_email = create_inbound_record(message, adapter_name)
+          inbound_email = abandoned ? existing : create_inbound_record(message, adapter_name)
 
           # Check for duplicate by message_id
           if inbound_email.duplicate?
@@ -53,29 +65,50 @@ module Escalated
             return inbound_email
           end
 
-          # A reply sent to a staff member's own Reply-To (agent reply by
-          # email). Handled completely here: it either posts on the ticket as
-          # that staff member or is rejected, and never opens a ticket.
-          agent_address = agent_reply_address(message)
-          if agent_address
-            AgentEmailReplyService.process(message, agent_address, inbound_email)
-            return inbound_email
-          end
-
           begin
-            ActiveRecord::Base.transaction do
-              ticket, reply = resolve_and_process(message)
-              inbound_email.mark_processed!(ticket: ticket, reply: reply)
-            end
+            handle(message, inbound_email, retry_later: retry_later)
           rescue StandardError => e
             Rails.logger.error(
               '[Escalated::InboundEmailService] Failed to process message: ' \
               "#{e.message}\n#{e.backtrace&.first(5)&.join("\n")}"
             )
+            if retry_later && database_error?(e)
+              forget(inbound_email)
+              raise
+            end
+
             inbound_email.mark_failed!(e.message)
           end
 
           inbound_email
+        end
+
+        # Whether the database, not the message, is the reason for the error.
+        def database_error?(error)
+          DATABASE_ERRORS.any? { |type| error.is_a?(type) } && REFUSED_VALUES.none? { |type| error.is_a?(type) }
+        end
+
+        # Record a message that could not be read or saved, so a poller can
+        # count it as handled. Holds only what fits in any database; the message
+        # itself stays in the mailbox, where mailbox_id names it. With a
+        # message_id a message offered again keeps its one record.
+        #
+        # @return [Escalated::InboundEmail]
+        def record_unreadable(adapter_name, error, message: nil, mailbox_id: nil, message_id: nil)
+          text = ->(value, limit) { value.to_s.dup.force_encoding('UTF-8').scrub.delete("\u0000").first(limit) }
+
+          record = Escalated::InboundEmail.find_by(message_id: message_id) if message_id
+          record ||= Escalated::InboundEmail.new(message_id: message_id)
+          record.update!(
+            from_email: text.call(message&.from_email, 250),
+            to_email: text.call(message&.to_email, 250).presence || '(unknown)',
+            subject: text.call(message&.subject, 200).presence || '(unreadable message)',
+            adapter: adapter_name,
+            status: :failed,
+            error_message: text.call([mailbox_id, error.message].compact.join(': '), 1000),
+            processed_at: Time.current
+          )
+          record
         end
 
         # Reopen a resolved or closed ticket after an emailed reply, as
@@ -123,6 +156,43 @@ module Escalated
 
         private
 
+        def handle(message, inbound_email, retry_later:)
+          # A reply sent to a staff member's own Reply-To (agent reply by
+          # email). Handled completely here: it either posts on the ticket as
+          # that staff member or is rejected, and never opens a ticket.
+          agent_address = agent_reply_address(message)
+          if agent_address
+            return AgentEmailReplyService.process(message, agent_address, inbound_email, retry_later: retry_later)
+          end
+
+          # On the connection of the inbound email, so the ticket and the mark
+          # on its record are saved together.
+          Escalated::ApplicationRecord.transaction do
+            next unless inbound_email.lock_unprocessed!
+
+            ticket, reply = resolve_and_process(message, retry_later: retry_later)
+            inbound_email.mark_processed!(ticket: ticket, reply: reply)
+          end
+        end
+
+        # Drop the record of a message that will be offered again. Where even
+        # that fails it stays pending and is taken over once it is old.
+        def forget(record)
+          Escalated::InboundEmail.where(id: record.id, status: 'pending', ticket_id: nil).delete_all
+        rescue StandardError => e
+          Rails.logger.warn("[Escalated::InboundEmailService] Could not drop record #{record.id}: #{e.message}")
+        end
+
+        # Whether this call may process a message again whose record was left
+        # pending: its worker most likely died before it was done.
+        def take_over_abandoned?(record)
+          return false unless record.pending? && record.ticket_id.nil?
+
+          Escalated::InboundEmail.where(id: record.id, status: 'pending', ticket_id: nil)
+                                 .where(updated_at: ...ABANDONED_AFTER.ago)
+                                 .update_all(updated_at: Time.current) == 1
+        end
+
         # Create the inbound email tracking record.
         def create_inbound_record(message, adapter_name)
           Escalated::InboundEmail.create!(
@@ -148,11 +218,11 @@ module Escalated
         # From header. Anything else becomes a new ticket, so no mail is lost.
         #
         # @return [Array(Ticket, Reply|nil)] the ticket and optional reply
-        def resolve_and_process(message)
+        def resolve_and_process(message, retry_later:)
           ticket = find_existing_ticket(message)
 
           if ticket && requester_sender?(ticket, message)
-            reply = add_reply_to_ticket(ticket, message)
+            reply = add_reply_to_ticket(ticket, message, retry_later: retry_later)
             [ticket, reply]
           else
             if ticket
@@ -162,7 +232,7 @@ module Escalated
               )
             end
 
-            [create_new_ticket(message), nil]
+            [create_new_ticket(message, retry_later: retry_later), nil]
           end
         end
 
@@ -232,7 +302,7 @@ module Escalated
         # reopen_on_reply[:requester] says (default: always, as before).
         #
         # @return [Escalated::Reply]
-        def add_reply_to_ticket(ticket, message)
+        def add_reply_to_ticket(ticket, message, retry_later:)
           author = ticket.requester
           body = get_sanitized_body(message,
                                     strip_quotes: Support::InboundEmailSettings.strip_quoted_requester_replies?)
@@ -246,7 +316,7 @@ module Escalated
                                                   is_system: false
                                                 })
 
-          store_attachments(reply, message.attachments)
+          store_attachments(reply, message.attachments, retry_later: retry_later)
           reopen_after_reply(ticket, :requester, author)
 
           Rails.logger.info(
@@ -260,8 +330,8 @@ module Escalated
         # Look up the user by email; if not found, create as guest ticket.
         #
         # @return [Escalated::Ticket]
-        def create_new_ticket(message)
-          user = find_user_by_email(message.from_email)
+        def create_new_ticket(message, retry_later:)
+          user = find_user_by_email(message.from_email, retry_later: retry_later)
           subject = message.clean_subject.presence || message.subject
           description = get_sanitized_body(message)
 
@@ -284,8 +354,8 @@ module Escalated
             guest_token = SecureRandom.hex(32)
 
             attrs = {
-              guest_name: message.from_name.presence || message.from_email,
-              guest_email: message.from_email,
+              guest_name: message.from_name.presence || message.from_email.presence,
+              guest_email: message.from_email.presence,
               guest_token: guest_token,
               subject: subject,
               description: description,
@@ -294,7 +364,9 @@ module Escalated
             }
 
             mode = Escalated::EscalatedSetting.get('guest_policy_mode').presence || 'unassigned'
-            if mode == 'guest_user'
+            # The shared account must not stand in for a sender nobody
+            # identified: it would then be sent that customer's mail.
+            if mode == 'guest_user' && message.from_email.present?
               guest_user_id = Escalated::EscalatedSetting.get('guest_policy_user_id')
               if guest_user_id.present?
                 attrs[:requester_type] = Escalated.configuration.user_class
@@ -309,10 +381,10 @@ module Escalated
             ticket = Escalated::Ticket.create!(attrs)
 
             # Dispatch notifications manually since we bypassed TicketService.create
-            Services::NotificationService.dispatch(:ticket_created, ticket: ticket)
+            NotificationService.dispatch_after_commit(:ticket_created, ticket: ticket)
           end
 
-          store_attachments(ticket, message.attachments)
+          store_attachments(ticket, message.attachments, retry_later: retry_later)
 
           Rails.logger.info(
             "[Escalated::InboundEmailService] Created ticket #{ticket.reference} from #{message.from_email}" \
@@ -326,7 +398,7 @@ module Escalated
         # limits: max_attachments in all, max_attachment_size_kb each, the
         # AttachmentService content types, and never BLOCKED_EXTENSIONS. A file
         # outside them is skipped and logged; the message is still kept.
-        def store_attachments(attachable, attachments)
+        def store_attachments(attachable, attachments, retry_later:)
           room = Escalated.configuration.max_attachments.to_i - attachable.attachments.count
 
           Array(attachments).each do |file|
@@ -341,7 +413,7 @@ module Escalated
               next
             end
 
-            store_attachment(attachable, data, filename, content_type)
+            store_attachment(attachable, data, filename, content_type, retry_later: retry_later)
             room -= 1
           end
         end
@@ -362,11 +434,13 @@ module Escalated
         end
 
         # In a savepoint, so a file that fails to store cannot undo the ticket.
-        def store_attachment(attachable, data, filename, content_type)
-          ActiveRecord::Base.transaction(requires_new: true) do
+        def store_attachment(attachable, data, filename, content_type, retry_later:)
+          Escalated::ApplicationRecord.transaction(requires_new: true) do
             AttachmentService.store_content(attachable, data, filename: filename, content_type: content_type)
           end
         rescue StandardError => e
+          raise if retry_later && database_error?(e)
+
           Rails.logger.warn(
             "[Escalated::InboundEmailService] Could not store attachment #{filename}: #{e.class}: #{e.message}"
           )
@@ -394,12 +468,14 @@ module Escalated
         #
         # @param email [String]
         # @return [User, nil]
-        def find_user_by_email(email)
+        def find_user_by_email(email, retry_later:)
           return nil if email.blank?
 
           user_class = Escalated.configuration.user_model
           user_class.find_by(email: email.downcase.strip) if user_class.respond_to?(:find_by)
         rescue StandardError => e
+          raise if retry_later && database_error?(e)
+
           Rails.logger.warn(
             "[Escalated::InboundEmailService] Failed to look up user by email: #{e.message}"
           )

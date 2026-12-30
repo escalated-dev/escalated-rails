@@ -274,4 +274,13 @@ RSpec.describe 'SDK plugin activation', type: :request do
       FileUtils.rm_rf(dir) if dir
     end
   end
+
+  it 'keeps going when a plugin writes a lot to stderr' do
+    boot_runtime
+    activate_sdk_plugins('@acme/plugin-crm')
+
+    Escalated.plugin_bridge.dispatch_action('test.stderr', {})
+
+    expect(runtime_saw.pluck('method')).to include('stderr-written')
+  end
 end

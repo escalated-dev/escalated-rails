@@ -81,6 +81,18 @@ RSpec.describe Escalated::Services::ChatSessionService do
     end
   end
 
+  it 'refuses an agent who cannot see the department the ticket was just moved to' do
+    allow(Escalated.configuration).to receive(:visibility).and_return('department')
+    own, other = create_list(:escalated_department, 2)
+    own.agents << agent
+    session = create(:escalated_chat_session, :waiting)
+    session.ticket.update!(department_id: own.id)
+    Escalated::Ticket.where(id: session.ticket_id).update_all(department_id: other.id)
+
+    expect { described_class.assign_agent(session, agent.id, only_waiting: true) }.to raise_error(ArgumentError)
+    expect(session.reload).to be_waiting
+  end
+
   describe '.end_chat' do
     let(:session) { create(:escalated_chat_session, :active, agent: agent) }
 
@@ -114,6 +126,55 @@ RSpec.describe Escalated::Services::ChatSessionService do
     it 'updates the ticket assignee' do
       described_class.transfer_chat(session, new_agent.id)
       expect(session.ticket.reload.assigned_to).to eq(new_agent.id)
+    end
+
+    it 'checks the agent against the department the chat goes to' do
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+      own, other = create_list(:escalated_department, 2)
+      own.agents << agent
+      other.agents << new_agent
+      session.ticket.update!(department_id: own.id)
+
+      expect { described_class.transfer_chat(session, agent.id, department_id: other.id) }
+        .to raise_error(ArgumentError)
+      expect(session.ticket.reload.department_id).to eq(own.id)
+
+      described_class.transfer_chat(session, new_agent.id, department_id: other.id)
+      expect(session.reload.agent_id).to eq(new_agent.id)
+      expect(session.ticket.reload).to have_attributes(department_id: other.id, assigned_to: new_agent.id)
+    end
+
+    it 'requeues the chat and unassigns its ticket together or not at all' do
+      allow(session.ticket).to receive(:update!).and_wrap_original do |original, attributes|
+        raise ActiveRecord::Deadlocked if attributes.key?(:assigned_to)
+
+        original.call(attributes)
+      end
+
+      expect { described_class.transfer_chat(session, department_id: create(:escalated_department).id) }
+        .to raise_error(ActiveRecord::Deadlocked)
+      expect(session.reload).to have_attributes(agent_id: agent.id, status: 'active')
+    end
+
+    it 'announces the ticket of a chat routed to a department its agent cannot see' do
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+      own, other = create_list(:escalated_department, 2)
+      own.agents << agent
+      other.agents << new_agent
+      create(:escalated_agent_profile, user: new_agent, chat_status: 'online')
+      session.ticket.update!(department_id: own.id)
+      assigned = []
+      allow(Escalated::Services::NotificationService).to receive(:dispatch) do |event, payload|
+        assigned << payload[:ticket] if event == :chat_assigned
+      end
+
+      Escalated::TicketAccess.with_actor(agent) do
+        described_class.transfer_chat(session, department_id: other.id)
+      end
+
+      expect(session.agent_id).to eq(new_agent.id)
+      expect(assigned).to eq([session.ticket])
+      expect(assigned).to all(be_present)
     end
   end
 

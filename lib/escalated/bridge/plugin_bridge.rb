@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'monitor'
 require 'open3'
 
 module Escalated
@@ -22,6 +23,12 @@ module Escalated
     # If the process crashes the next dispatch attempt detects the dead process
     # and triggers a restart with exponential backoff (up to 5 minutes).
     #
+    # One call at a time
+    # ──────────────────
+    # The process and the context (which plugin and user a call is served for)
+    # are shared by all threads, so each call holds a reentrant lock until it
+    # is answered or times out. A ctx.emit may nest a call in the same thread.
+    #
     # Queue depth
     # ───────────
     # Action hook messages are guarded by a counter up to 1 000 entries.
@@ -41,12 +48,8 @@ module Escalated
       TIMEOUT_MANIFEST  = 15
 
       def initialize
-        @stdin  = nil
-        @stdout = nil
-        @stderr = nil
-        @pid    = nil
-        @wait_thr = nil
-        @rpc = nil
+        @stdin = @stdout = @stderr = nil
+        @pid = @wait_thr = @rpc = nil
 
         @context_handler = ContextHandler.new
         @context_handler.bridge = self
@@ -58,7 +61,9 @@ module Escalated
         @last_restart_at  = 0
         @pending_action_count = 0
 
-        @mutex = Mutex.new
+        @lock = Monitor.new
+        @queue_lock = Mutex.new
+        @http_contract = false
       end
 
       # ======================================================================
@@ -71,20 +76,22 @@ module Escalated
       # Called from the engine initializer.  Safe to call when Node.js is not
       # installed — any exception is caught and logged.
       def boot
-        return if @booted
+        @lock.synchronize do
+          return if @booted
 
-        unless runtime_available?
-          Rails.logger.info('[Escalated::Bridge] Node.js runtime not available — SDK plugins disabled')
-          return
-        end
+          unless runtime_available?
+            Rails.logger.info('[Escalated::Bridge] Node.js runtime not available — SDK plugins disabled')
+            return
+          end
 
-        begin
-          ensure_running
-          fetch_manifests
-          @booted = true
-        rescue StandardError => e
-          Rails.logger.warn("[Escalated::Bridge] Boot failed — SDK plugins disabled: #{e.message}")
-          teardown
+          begin
+            ensure_running
+            fetch_manifests
+            @booted = true
+          rescue StandardError => e
+            Rails.logger.warn("[Escalated::Bridge] Boot failed — SDK plugins disabled: #{e.message}")
+            teardown
+          end
         end
       end
 
@@ -96,30 +103,31 @@ module Escalated
       # @param hook  [String]
       # @param event [Hash]
       def dispatch_action(hook, event)
-        return unless ensure_alive
-
-        if @pending_action_count >= MAX_QUEUE_DEPTH
+        # Counted before the wait for the lock, so waiting threads count too.
+        depth = @queue_lock.synchronize { @pending_action_count += 1 }
+        if depth > MAX_QUEUE_DEPTH
           Rails.logger.warn("[Escalated::Bridge] Action queue full — dropping action '#{hook}'")
           return
         end
 
-        # Only active plugins get hooks. The runtime loads every installed
-        # plugin, so the active names go along for a runtime that gates on them.
-        active = SdkPluginActivation.active_names(@manifests.keys)
-        return if active.empty?
+        @lock.synchronize do
+          return unless ensure_alive
 
-        @pending_action_count += 1
+          # Only active plugins get hooks. The runtime loads every installed
+          # plugin, so the active names go along for a runtime that gates on them.
+          active = SdkPluginActivation.active_names(@manifests.keys)
+          return if active.empty?
 
-        begin
-          @context_handler.current_plugin = '__host__'
-          @rpc.call('action', { 'hook' => hook, 'event' => event, 'plugins' => active }, TIMEOUT_ACTION,
-                    @context_handler)
-        rescue StandardError => e
-          Rails.logger.warn("[Escalated::Bridge] Action '#{hook}' failed: #{e.message}")
-          handle_crash
-        ensure
-          @pending_action_count -= 1
+          begin
+            serve('action', { 'hook' => hook, 'event' => event, 'plugins' => active }, TIMEOUT_ACTION,
+                  plugin: '__host__')
+          rescue StandardError => e
+            Rails.logger.warn("[Escalated::Bridge] Action '#{hook}' failed: #{e.message}")
+            handle_crash
+          end
         end
+      ensure
+        @queue_lock.synchronize { @pending_action_count -= 1 }
       end
 
       # Apply a filter hook through SDK plugins.
@@ -130,20 +138,21 @@ module Escalated
       # @param value [Object]
       # @return [Object]
       def apply_filter(hook, value)
-        return value unless ensure_alive
+        @lock.synchronize do
+          return value unless ensure_alive
 
-        active = SdkPluginActivation.active_names(@manifests.keys)
-        return value if active.empty?
+          active = SdkPluginActivation.active_names(@manifests.keys)
+          return value if active.empty?
 
-        begin
-          @context_handler.current_plugin = '__host__'
-          result = @rpc.call('filter', { 'hook' => hook, 'value' => value, 'plugins' => active }, TIMEOUT_FILTER,
-                             @context_handler)
-          result.nil? ? value : result
-        rescue StandardError => e
-          Rails.logger.warn("[Escalated::Bridge] Filter '#{hook}' failed — returning unmodified value: #{e.message}")
-          handle_crash
-          value
+          begin
+            result = serve('filter', { 'hook' => hook, 'value' => value, 'plugins' => active }, TIMEOUT_FILTER,
+                           plugin: '__host__')
+            result.nil? ? value : result
+          rescue StandardError => e
+            Rails.logger.warn("[Escalated::Bridge] Filter '#{hook}' failed — returning unmodified value: #{e.message}")
+            handle_crash
+            value
+          end
         end
       end
 
@@ -152,17 +161,17 @@ module Escalated
       #
       # @return [Boolean] whether the runtime ran it
       def cron(plugin, schedule)
-        return false unless ensure_alive && SdkPluginActivation.active?(plugin)
+        @lock.synchronize do
+          return false unless ensure_alive && SdkPluginActivation.active?(plugin)
 
-        begin
-          @context_handler.current_plugin = plugin
-          @context_handler.acting_user = nil
-          @rpc.call('cron', { 'plugin' => plugin, 'schedule' => schedule }, TIMEOUT_ACTION, @context_handler)
-          true
-        rescue StandardError => e
-          Rails.logger.warn("[Escalated::Bridge] #{plugin} cron \"#{schedule}\" failed: #{e.message}")
-          handle_crash
-          false
+          begin
+            serve('cron', { 'plugin' => plugin, 'schedule' => schedule }, TIMEOUT_ACTION, plugin: plugin, user: nil)
+            true
+          rescue StandardError => e
+            Rails.logger.warn("[Escalated::Bridge] #{plugin} cron \"#{schedule}\" failed: #{e.message}")
+            handle_crash
+            false
+          end
         end
       end
 
@@ -172,20 +181,18 @@ module Escalated
       # @return [Numeric, String, nil] nil when the runtime fails or answers
       #   anything else
       def badge(plugin, component, user: nil)
-        return nil unless ensure_alive && SdkPluginActivation.active?(plugin)
+        @lock.synchronize do
+          return nil unless ensure_alive && SdkPluginActivation.active?(plugin)
 
-        begin
-          @context_handler.current_plugin = plugin
-          @context_handler.acting_user = user
-          answer = @rpc.call('badge', { 'plugin' => plugin, 'component' => component }, TIMEOUT_FILTER,
-                             @context_handler)
-          answer.is_a?(Numeric) || answer.is_a?(String) ? answer : nil
-        rescue StandardError => e
-          Rails.logger.warn("[Escalated::Bridge] #{plugin} badge #{component} failed: #{e.message}")
-          handle_crash
-          nil
-        ensure
-          @context_handler.acting_user = nil
+          begin
+            answer = serve('badge', { 'plugin' => plugin, 'component' => component }, TIMEOUT_FILTER,
+                           plugin: plugin, user: user)
+            answer.is_a?(Numeric) || answer.is_a?(String) ? answer : nil
+          rescue StandardError => e
+            Rails.logger.warn("[Escalated::Bridge] #{plugin} badge #{component} failed: #{e.message}")
+            handle_crash
+            nil
+          end
         end
       end
 
@@ -195,28 +202,30 @@ module Escalated
       # @param method  [String]  HTTP verb
       # @param path    [String]
       # @param path    [String]  the manifest path (with :param segments)
-      # @param request [Hash]    :body, :params (route params), :query, :headers
+      # @param request [Hash]    :body, :params (route params), :query, :headers,
+      #   and :httpContract, :rawBodyBase64, :clientIp
       # @return [Object]
       def call_endpoint(plugin, method, path, request = {})
-        raise 'Plugin runtime is not available' unless ensure_alive
-        raise ActionController::RoutingError, 'Not Found' unless SdkPluginActivation.active?(plugin)
+        @lock.synchronize do
+          raise 'Plugin runtime is not available' unless ensure_alive
+          raise ActionController::RoutingError, 'Not Found' unless SdkPluginActivation.active?(plugin)
 
-        @context_handler.current_plugin = plugin
-
-        @rpc.call(
-          'endpoint',
-          {
-            'plugin' => plugin,
-            'method' => method,
-            'path' => path,
-            'body' => request[:body],
-            'params' => request[:params] || {},
-            'query' => request[:query] || {},
-            'headers' => request[:headers] || {}
-          },
-          TIMEOUT_ENDPOINT,
-          @context_handler
-        )
+          serve(
+            'endpoint',
+            {
+              'plugin' => plugin,
+              'method' => method,
+              'path' => path,
+              'body' => request[:body],
+              'params' => request[:params] || {},
+              'query' => request[:query] || {},
+              'headers' => request[:headers] || {},
+              **http_contract(request)
+            },
+            TIMEOUT_ENDPOINT,
+            plugin: plugin
+          )
+        end
       end
 
       # Call a plugin's webhook handler.
@@ -226,28 +235,30 @@ module Escalated
       # @param path    [String]
       # @param body    [Hash]
       # @param headers [Hash]
-      # @param transport [Hash]  :params (route params), :query
+      # @param transport [Hash]  :params (route params), :query, and
+      #   :httpContract, :rawBodyBase64, :clientIp
       # @return [Object]
       def call_webhook(plugin, method, path, body, headers, transport = {})
-        raise 'Plugin runtime is not available' unless ensure_alive
-        raise ActionController::RoutingError, 'Not Found' unless SdkPluginActivation.active?(plugin)
+        @lock.synchronize do
+          raise 'Plugin runtime is not available' unless ensure_alive
+          raise ActionController::RoutingError, 'Not Found' unless SdkPluginActivation.active?(plugin)
 
-        @context_handler.current_plugin = plugin
-
-        @rpc.call(
-          'webhook',
-          {
-            'plugin' => plugin,
-            'method' => method,
-            'path' => path,
-            'body' => body,
-            'headers' => headers,
-            'params' => transport[:params] || {},
-            'query' => transport[:query] || {}
-          },
-          TIMEOUT_WEBHOOK,
-          @context_handler
-        )
+          serve(
+            'webhook',
+            {
+              'plugin' => plugin,
+              'method' => method,
+              'path' => path,
+              'body' => body,
+              'headers' => headers,
+              'params' => transport[:params] || {},
+              'query' => transport[:query] || {},
+              **http_contract(transport)
+            },
+            TIMEOUT_WEBHOOK,
+            plugin: plugin
+          )
+        end
       end
 
       # Tell the runtime a plugin was activated (`activate {plugin}`), which
@@ -277,14 +288,35 @@ module Escalated
 
       private
 
-      def lifecycle(method, plugin)
-        return unless ensure_alive
+      # Send one call and answer the ctx calls made while serving it. Without
+      # a user it acts as the one of the call it is nested in, if any.
+      def serve(method, params, timeout, plugin:, user: @context_handler.acting_user)
+        handler = lambda do |ctx_method, ctx_params|
+          @context_handler.serve(plugin, user: user) { @context_handler.call(ctx_method, ctx_params) }
+        end
+        @rpc.call(method, params, timeout, handler)
+      rescue StandardError
+        # Closed by the client: the runtime no longer reads.
+        teardown if @stdin&.closed?
+        raise
+      end
 
-        @context_handler.current_plugin = plugin
-        @rpc.call(method, { 'plugin' => plugin }, TIMEOUT_ACTION, @context_handler)
-      rescue StandardError => e
-        Rails.logger.warn("[Escalated::Bridge] #{plugin} #{method} failed: #{e.message}")
-        handle_crash
+      # The exact body and client address, for a runtime that takes them.
+      def http_contract(request)
+        return {} unless @http_contract
+
+        request.slice(:httpContract, :rawBodyBase64, :clientIp).compact.transform_keys(&:to_s)
+      end
+
+      def lifecycle(method, plugin)
+        @lock.synchronize do
+          return unless ensure_alive
+
+          serve(method, { 'plugin' => plugin }, TIMEOUT_ACTION, plugin: plugin)
+        rescue StandardError => e
+          Rails.logger.warn("[Escalated::Bridge] #{plugin} #{method} failed: #{e.message}")
+          handle_crash
+        end
       end
 
       # Check that Node.js and the runtime package are available.
@@ -307,7 +339,7 @@ module Escalated
                      Escalated.configuration.plugin_runtime_command
                     Escalated.configuration.plugin_runtime_command
                   else
-                    'node node_modules/@escalated-dev/plugin-runtime/dist/index.js'
+                    'node node_modules/@escalated-dev/plugin-runtime/build/bin/escalated-plugins.js'
                   end
 
         cwd = if Escalated.configuration.respond_to?(:plugin_runtime_cwd) &&
@@ -325,8 +357,21 @@ module Escalated
         @stdin.sync  = true
 
         @rpc = JsonRpcClient.new(@stdin, @stdout)
+        log_stderr(@stderr)
 
         Rails.logger.info("[Escalated::Bridge] Plugin runtime spawned (pid #{@pid})")
+      end
+
+      # Plugins log to stderr. Unread, it would fill the pipe and stop the
+      # runtime.
+      def log_stderr(stderr)
+        Thread.new do
+          stderr.each_line("\n", 8192, chomp: true) do |line|
+            Rails.logger.info("[Escalated::Bridge] Plugin runtime: #{line.scrub}")
+          end
+        rescue IOError
+          # Closed by teardown.
+        end
       end
 
       # Perform the handshake with the runtime.
@@ -350,6 +395,9 @@ module Escalated
                 "(v#{runtime_ver}), host speaks v#{PROTOCOL_VERSION}"
         end
 
+        @http_contract = Array(result['http_contract_versions']).include?(1)
+        @context_handler.call_ids = result['host_call_ids'] == true
+
         Rails.logger.info(
           '[Escalated::Bridge] Handshake OK ' \
           "(runtime #{result['runtime_version']}, protocol #{result['protocol_version']})"
@@ -360,11 +408,11 @@ module Escalated
       def fetch_manifests
         result = @rpc.call('manifest', {}, TIMEOUT_MANIFEST, @context_handler)
 
-        if result.is_a?(Array)
-          result.each do |manifest|
-            name = manifest['name']
-            @manifests[name] = manifest if name
-          end
+        # The runtime sends an object keyed by plugin name.
+        manifests = result.is_a?(Hash) ? result.values : Array(result)
+        manifests.grep(Hash).each do |manifest|
+          name = manifest['name']
+          @manifests[name] = manifest if name
         end
 
         Rails.logger.info("[Escalated::Bridge] Received manifests for: #{@manifests.keys.join(', ')}")
@@ -454,13 +502,9 @@ module Escalated
       # Close the subprocess and clean up all handles.
       def teardown
         [@stdin, @stdout, @stderr].each do |io|
-          next unless io
-
-          begin
-            io.close
-          rescue StandardError
-            nil
-          end
+          io&.close
+        rescue StandardError
+          nil
         end
 
         if @wait_thr&.alive?

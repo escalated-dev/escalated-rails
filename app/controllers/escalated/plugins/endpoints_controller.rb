@@ -21,7 +21,8 @@ module Escalated
 
         result = Escalated.plugin_bridge.call_endpoint(
           name, endpoint['method'], endpoint['path'],
-          { body: request_body, params: path_params, query: request.query_parameters.to_h, headers: plugin_headers }
+          { body: request_body, params: path_params, query: request.query_parameters.to_h, headers: plugin_headers,
+            **http_contract }
         )
 
         render json: result

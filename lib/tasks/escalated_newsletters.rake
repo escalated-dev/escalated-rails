@@ -10,13 +10,20 @@ namespace :escalated do
           next
         end
 
+        # One that cannot be planned does not hold up the others.
+        failed = []
         Escalated::Newsletter.due.find_each do |newsletter|
           puts "Planning newsletter ##{newsletter.id}"
-          Escalated::Newsletter::Planner.new.plan(newsletter)
+          Escalated::Newsletter::Planner.new.plan(newsletter, due: true)
+        rescue StandardError => e
+          Rails.logger.error("[Escalated] Could not plan newsletter ##{newsletter.id}: #{e.class}: #{e.message}")
+          failed << newsletter.id
         end
 
         puts 'Dispatching batch...'
         Escalated::Newsletter::Dispatcher.new.dispatch_batch
+        raise "Could not plan newsletters: #{failed.join(', ')}. See the log." if failed.any?
+
         puts 'Done.'
       end
     end

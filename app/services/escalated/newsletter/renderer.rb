@@ -2,6 +2,7 @@
 
 require 'cgi'
 require 'base64'
+require 'openssl'
 
 module Escalated
   class Newsletter
@@ -15,31 +16,27 @@ module Escalated
     # Stage 3: Optional click rewriting + tracking pixel.
     class Renderer
       ALLOWED_SCHEMES = %w[http https mailto tel].freeze
+      LINK = /(<a\s[^>]*\bhref=)(["'])(.*?)\2/i
 
+      # Previews and test mails, which have no stored delivery, get direct links.
       def render(delivery)
-        newsletter = delivery.newsletter
-        contact = delivery.contact
-        body_markdown = newsletter.body_markdown.presence ||
-                        newsletter.template&.body_markdown.to_s
-        theme_slug = newsletter.theme.presence ||
-                     newsletter.template&.theme.presence ||
-                     Escalated.configuration.newsletter_default_theme
-
-        html = markdown_to_html(body_markdown)
-        html = resolve_merge_fields(html, contact, delivery)
-
-        themed = render_theme(theme_slug, {
-                                subject: newsletter.subject,
-                                body: html,
-                                unsubscribe_url: unsubscribe_url(delivery),
-                                view_in_browser_url: view_in_browser_url(delivery),
-                                brand: brand
-                              })
-
+        themed = render_untracked(delivery)
         return themed unless Escalated.configuration.newsletter_tracking_enabled?
 
         themed = rewrite_links(themed, delivery)
         inject_pixel(themed, delivery)
+      end
+
+      # Whether a click-tracking request may be sent on to target: the link is
+      # signed or, for mail sent before links were signed, the newsletter of
+      # this delivery contains it.
+      def tracked_link?(token, target, signature)
+        return true if ActiveSupport::SecurityUtils.secure_compare(click_signature(token, target), signature)
+
+        delivery = Escalated::NewsletterDelivery.find_by(tracking_token: token)
+        return false unless delivery&.newsletter && delivery.contact
+
+        render_untracked(delivery).b.scan(LINK).any? { |_, _, href| href == target.b }
       end
 
       def unsubscribe_url(delivery)
@@ -55,6 +52,33 @@ module Escalated
       end
 
       private
+
+      def render_untracked(delivery)
+        newsletter = delivery.newsletter
+        contact = delivery.contact
+        body_markdown = newsletter.body_markdown.presence ||
+                        newsletter.template&.body_markdown.to_s
+        theme_slug = newsletter.theme.presence ||
+                     newsletter.template&.theme.presence ||
+                     Escalated.configuration.newsletter_default_theme
+
+        html = markdown_to_html(body_markdown)
+        html = resolve_merge_fields(html, contact, delivery)
+
+        render_theme(theme_slug, {
+                       subject: newsletter.subject,
+                       body: html,
+                       unsubscribe_url: unsubscribe_url(delivery),
+                       view_in_browser_url: view_in_browser_url(delivery),
+                       brand: brand
+                     })
+      end
+
+      # Ties a link's target to the delivery it was mailed with.
+      def click_signature(token, target)
+        key = Rails.application.key_generator.generate_key('escalated newsletter click', 32)
+        OpenSSL::HMAC.hexdigest('SHA256', key, "#{token}|#{target}".b).first(32)
+      end
 
       def base_url
         (Escalated.configuration.app_url || 'http://localhost').sub(%r{/+$}, '')
@@ -128,7 +152,7 @@ module Escalated
       def rewrite_links(html, delivery)
         unsub_prefix = unsubscribe_url(delivery)
         view_prefix = view_in_browser_url(delivery)
-        html.gsub(/(<a\s[^>]*\bhref=)(["'])(.*?)\2/i) do |match|
+        html.gsub(LINK) do |match|
           attr_prefix = Regexp.last_match(1)
           quote = Regexp.last_match(2)
           href = Regexp.last_match(3)
@@ -138,9 +162,11 @@ module Escalated
           next "#{attr_prefix}#{quote}##{quote}" unless ALLOWED_SCHEMES.include?(scheme)
           next match if %w[mailto tel].include?(scheme)
           next match if href.start_with?(unsub_prefix) || href.start_with?(view_prefix)
+          next match unless delivery.persisted?
 
           encoded = Base64.urlsafe_encode64(href, padding: false)
-          tracked = "#{base_url}/escalated/n/c/#{delivery.tracking_token}?u=#{encoded}"
+          tracked = "#{base_url}/escalated/n/c/#{delivery.tracking_token}?u=#{encoded}" \
+                    "&s=#{click_signature(delivery.tracking_token, href)}"
           "#{attr_prefix}#{quote}#{tracked}#{quote}"
         end
       end

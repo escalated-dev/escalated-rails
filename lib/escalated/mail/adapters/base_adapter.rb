@@ -40,17 +40,21 @@ module Escalated
           value.presence || default
         end
 
-        # Parse an email address string like "John Doe <john@example.com>"
-        # into [name, email] tuple. With no display name ("john@example.com",
-        # "<john@example.com>", '"" <john@example.com>') the name is nil.
+        # Parse a From header like "John Doe <john@example.com>" into a
+        # [name, email] tuple. With no display name ("john@example.com",
+        # "<john@example.com>", '"" <john@example.com>') the name is nil. The
+        # email is '' when the header does not name exactly one mailbox.
         def parse_email_address(address_string)
           return [nil, nil] if address_string.blank?
 
-          if (match = address_string.match(/\A\s*(.*?)\s*<([^>]+)>\s*\z/))
-            [match[1].strip.gsub(/\A["']|["']\z/, '').strip.presence, match[2].strip.downcase]
-          else
-            [nil, address_string.strip.downcase]
-          end
+          name, email = AddressParser.sender(address_string)
+          [name.presence, email.downcase]
+        end
+
+        # The first address of a To header, its domain in lower case. The part
+        # before the @ keeps its case, as it may hold a case-sensitive user id.
+        def parse_recipient(address_string)
+          AddressParser.first_email(address_string).sub(/@[^@]*\z/, &:downcase)
         end
 
         # The plain text body, HTML body and attached files of a raw RFC 822

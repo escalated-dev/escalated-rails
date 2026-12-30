@@ -91,14 +91,20 @@ module Escalated
       end
     end
 
+    # Text a spreadsheet would read as a formula gets a leading apostrophe,
+    # which shows it as text. Numbers are left alone, negative ones too.
+    def csv_cell(value)
+      value.is_a?(String) && value.match?(/\A[=+\-@\t\r]/) ? "'#{value}" : value
+    end
+
     def generate_csv(rows)
       return '' if rows.empty?
 
       headers = rows.flat_map(&:keys).uniq
       CSV.generate do |csv|
-        csv << headers
+        csv << headers.map { |header| csv_cell(header) }
         rows.each do |row|
-          csv << headers.map { |h| row[h] }
+          csv << headers.map { |header| csv_cell(row[header]) }
         end
       end
     end

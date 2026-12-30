@@ -218,8 +218,22 @@ module Escalated
         required.uniq
       end
 
+      # The slugs a macro's action needs: those of its own route.
+      def for_macro_action(type, value)
+        case type.to_s
+        when 'status' then EDIT + closing(value)
+        when 'priority', 'tags', 'department' then EDIT
+        when 'assign' then %w[ticket.assign]
+        when 'reply' then %w[reply.create]
+        when 'note' then %w[reply.create_internal]
+        else []
+        end
+      end
+
+      # Read as the ticket will read it: the enum also takes its numbers.
       def closing(status)
-        CLOSING_STATUSES.include?(status.to_s) ? %w[ticket.close] : []
+        status = Escalated::Ticket.type_for_attribute(:status).cast(status)
+        CLOSING_STATUSES.include?(status) ? %w[ticket.close] : []
       end
     end
   end

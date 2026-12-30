@@ -6183,6 +6183,20 @@
         ]
       },
       {
+        "name": "sso_complete",
+        "verb": "GET",
+        "path": "/sso/complete(.:format)",
+        "endpoint": "escalated/sso#complete",
+        "defaults": {},
+        "before": [
+          "Proc",
+          "verify_authenticity_token",
+          "apply_middleware",
+          "set_inertia_shared_data if:proc",
+          "ensure_sso_enabled!"
+        ]
+      },
+      {
         "name": "sso_oauth_callback",
         "verb": "GET",
         "path": "/sso/oauth/callback(.:format)",

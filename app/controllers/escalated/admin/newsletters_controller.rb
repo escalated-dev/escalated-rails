@@ -48,9 +48,7 @@ module Escalated
       end
 
       def edit
-        unless %w[draft scheduled].include?(@newsletter.status)
-          return render plain: 'Only drafts and scheduled newsletters can be edited', status: :unprocessable_content
-        end
+        return unless editable?
 
         render_page 'Escalated/Admin/Newsletters/Edit', compose_props.merge(newsletter: @newsletter)
       end
@@ -64,8 +62,13 @@ module Escalated
         return unless data
         return unless authorize_send_status!(data)
 
-        newsletter = Escalated::Newsletter.create!(data.merge(created_by: escalated_current_user&.id))
-        Escalated::Newsletter::Planner.new.plan(newsletter) if data[:status] == 'sending'
+        # Saved and planned together: a newsletter seen as sending without its
+        # deliveries would be marked as sent.
+        newsletter = Escalated::Newsletter.transaction do
+          Escalated::Newsletter.create!(data.merge(created_by: escalated_current_user&.id)).tap do |created|
+            Escalated::Newsletter::Planner.new.plan(created) if data[:status] == 'sending'
+          end
+        end
 
         redirect_to admin_newsletters_show_path(newsletter)
       end
@@ -129,29 +132,49 @@ module Escalated
       end
 
       def update
+        return unless editable?
+
         data = newsletter_params
         return unless data
         return unless authorize_send_status!(data)
 
-        @newsletter.update!(data)
-        Escalated::Newsletter::Planner.new.plan(@newsletter) if data[:status] == 'sending'
+        # Checked on the locked row: it may have been scheduled or started
+        # sending since it was loaded.
+        @newsletter.with_lock do
+          next unless editable?
+
+          # A scheduled newsletter goes out as it stands, so changing one is as
+          # good as sending it.
+          require_newsletter_send_permission! unless @newsletter.status == 'draft'
+          next if performed?
+
+          @newsletter.update!(data)
+          Escalated::Newsletter::Planner.new.plan(@newsletter) if data[:status] == 'sending'
+        end
+        return if performed?
 
         redirect_to admin_newsletters_show_path(@newsletter)
       end
 
       def destroy
-        unless @newsletter.status == 'draft'
-          return render plain: 'Only drafts can be deleted', status: :unprocessable_content
-        end
+        # Read again under the lock: sending may have started meanwhile.
+        deleted = @newsletter.with_lock { @newsletter.status == 'draft' && @newsletter.destroy! }
+        return redirect_to admin_newsletters_path if deleted
 
-        @newsletter.destroy!
-        redirect_to admin_newsletters_path
+        render plain: 'Only drafts can be deleted', status: :unprocessable_content
       end
 
       private
 
       def set_newsletter
         @newsletter = Escalated::Newsletter.find(params[:id])
+      end
+
+      def editable?
+        return true if %w[draft scheduled].include?(@newsletter.status)
+
+        render plain: 'Only drafts and scheduled newsletters can be edited', status: :unprocessable_content
+        false
       end
 
       def authorize_send_status!(data)

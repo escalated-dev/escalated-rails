@@ -20,7 +20,7 @@ module Escalated
 
         result = Escalated.plugin_bridge.call_webhook(
           name, webhook['method'], webhook['path'], request_body, plugin_headers,
-          { params: path_params, query: request.query_parameters.to_h }
+          { params: path_params, query: request.query_parameters.to_h, **http_contract }
         )
 
         render json: result

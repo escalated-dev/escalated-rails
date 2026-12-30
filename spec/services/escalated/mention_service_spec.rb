@@ -7,6 +7,22 @@ RSpec.describe Escalated::MentionService do
   let(:agent) { create(:user, name: 'Mention Agent', email: 'mention.agent@example.com') }
   let(:ticket) { create(:escalated_ticket) }
 
+  it 'broadcasts a mention in a note only once it is saved' do
+    mentioned = create(:user, :agent, email: 'dana@example.com')
+    allow(Escalated::Broadcasting).to receive_messages(enabled?: true, broadcast: nil)
+    note = { ticket: ticket, author: agent, body: 'See this @dana', is_internal: true }
+
+    Escalated::ApplicationRecord.transaction do
+      create(:escalated_reply, **note)
+      expect(Escalated::AgentNotification.where(user_id: mentioned.id).count).to eq(1)
+      raise ActiveRecord::Rollback
+    end
+    expect(Escalated::Broadcasting).not_to have_received(:broadcast).with(anything, 'notification.created', anything)
+
+    create(:escalated_reply, **note)
+    expect(Escalated::Broadcasting).to have_received(:broadcast).with(anything, 'notification.created', anything).once
+  end
+
   describe '#extract_mentions' do
     it 'extracts single mention' do
       result = service.extract_mentions('Hello @john please review')

@@ -23,6 +23,19 @@ RSpec.describe Escalated::Newsletter::Planner do
     expect(newsletter.deliveries.pluck(:status)).to all(eq('pending'))
   end
 
+  it 'plans a due newsletter once when two runs have loaded it' do
+    list = create(:escalated_newsletter_list)
+    create(:escalated_newsletter_list_member, list: list, contact: create(:escalated_contact))
+    newsletter = create(:escalated_newsletter, target_list: list, status: 'scheduled', scheduled_at: 1.minute.ago)
+    copy = Escalated::Newsletter.find(newsletter.id)
+
+    planner.plan(newsletter, due: true)
+    planner.plan(copy, due: true)
+    planner.plan(copy)
+
+    expect(newsletter.deliveries.count).to eq(1)
+  end
+
   it 'skips opted-out and suppressed contacts' do
     list = create(:escalated_newsletter_list)
     opted_in = create(:escalated_contact, email: 'in@example.com')

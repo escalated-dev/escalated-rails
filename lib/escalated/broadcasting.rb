@@ -2,6 +2,24 @@
 
 module Escalated
   module Broadcasting
+    TICKET_FIELDS = %w[id reference subject status priority].freeze
+    CHAT_FIELDS = %w[ticket_id ticket_reference session_id session_status].freeze
+
+    # What each event on a ticket or chat channel gives a requester.
+    REQUESTER_FIELDS = {
+      'ticket_updated' => TICKET_FIELDS,
+      'ticket_status_changed' => TICKET_FIELDS + %w[old_status new_status],
+      'ticket_assigned' => TICKET_FIELDS,
+      'ticket_escalated' => TICKET_FIELDS,
+      'reply_created' => %w[ticket_id ticket_reference reply_id is_internal author],
+      'chat_started' => CHAT_FIELDS,
+      'chat_assigned' => CHAT_FIELDS,
+      'chat_message' => CHAT_FIELDS + %w[reply_id body is_internal author],
+      'chat_typing' => CHAT_FIELDS + %w[is_agent],
+      'chat_ended' => CHAT_FIELDS,
+      'chat_transferred' => CHAT_FIELDS
+    }.freeze
+
     class << self
       def enabled?
         Escalated::EscalatedSetting.get_bool('broadcasting_enabled', default: false)
@@ -27,6 +45,26 @@ module Escalated
 
       def agent_channel(agent_id = nil)
         agent_id ? "escalated_agent_#{agent_id}" : 'escalated_agents'
+      end
+
+      # What a requester or chat visitor may see of a message on a ticket or
+      # chat channel, or nil when it is not for them. They get public replies
+      # and the ticket's own state: no internal notes, no staff ids and no
+      # staff email addresses. An event Escalated does not send is the host's
+      # own and passes unchanged.
+      def for_requester(message, user = nil)
+        return message unless message.is_a?(Hash)
+
+        message = message.deep_stringify_keys
+        fields = REQUESTER_FIELDS[message['event']]
+        return message unless fields
+
+        data = message['data'].to_h
+        return nil if data['is_internal']
+
+        data = data.slice(*fields)
+        data['author'] = requester_author(data['author'], user) if data['author']
+        message.merge('data' => data)
       end
 
       # Broadcast events
@@ -133,6 +171,14 @@ module Escalated
       end
 
       private
+
+      # Staff are named without their id; an email address standing in for a
+      # name is left out.
+      def requester_author(author, user)
+        return author if user && author['id'].to_s == user.id.to_s
+
+        { 'id' => nil, 'name' => (author['name'] unless author['name'].to_s.include?('@')) }
+      end
 
       def ticket_payload(ticket)
         {

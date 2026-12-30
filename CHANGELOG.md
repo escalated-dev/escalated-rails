@@ -6,6 +6,83 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- A SAML sign-in finishes only in the browser that started it, through the
+  new page `sso/complete`. Sign-ins started at the identity provider work as
+  before where `allow_idp_initiated` is on.
+- SSO refuses an email that several users have, in different letter case.
+- Requesters receive only the public fields of live ticket and chat events:
+  no internal notes, staff ids or staff email addresses.
+- A chat channel subscription without a signed-in user needs the visitor's
+  private session identifier as `session`, whatever the visibility settings.
+  Without it the subscription is refused.
+- With two-factor on, staff join the live channels only after they have passed
+  it in their session.
+- API tokens can be given only to staff and, with roles and permissions on, not
+  to a user who has permissions the admin lacks.
+- Only draft and scheduled newsletters can be edited, and changing a scheduled
+  one needs the permission to send.
+- Newsletter click links are signed. Links in mail already sent still work when
+  their address occurs in that newsletter.
+- Purging a ticket for data retention also empties the stored copies of its
+  inbound mail.
+- Tickets and chats are assigned or transferred only to staff who can see the
+  ticket.
+- With roles and permissions on, applying a macro needs the permission of each
+  of its actions, such as `ticket.close` for one that closes the ticket. A
+  macro refused by the checks made before its first action changes nothing.
+- The permission to close tickets is also needed when a status change names a
+  closing status by its number.
+- CSV exports write text that a spreadsheet would read as a formula as text.
+- Inbound mail whose From header does not name exactly one address is not
+  attributed to a user.
+
+### Fixed
+
+- IMAP mail is marked read only after its outcome is saved, so mail is no
+  longer lost when handling it fails. A message that cannot be read is recorded
+  as failed and does not hold up the others. After a database error the message
+  stays unread and is tried again.
+- With `database_connection` set, the ticket or reply made from an email and the
+  record of that email are saved together.
+- A chat that two agents accept at the same moment goes to one of them. The
+  other gets a 422.
+- Webhooks, broadcasts and mail about a ticket or reply made from an email go out
+  only once it is saved, and one that fails, or an attachment that cannot be
+  uploaded, does not stop the others. In synced mode, so does every event for the
+  cloud.
+- Mail read over IMAP without an address in its To header, such as a blind copy,
+  uses the address it was delivered to.
+- A chat transferred to an agent and a department at once goes only to an agent
+  who can see that department.
+- A chat accepted while it is being transferred no longer ends up with an agent
+  but an unassigned ticket.
+- A newsletter paused after too many bounces is no longer mailed, also not the rest
+  of a batch that is under way. A slow batch is no longer mailed twice.
+- Two runs of `escalated:newsletters:dispatch` at the same time no longer send a
+  newsletter twice.
+- A draft newsletter that starts sending while it is being deleted is kept.
+- A newsletter that cannot be planned stays scheduled and no longer keeps the
+  others from being sent. `escalated:newsletters:dispatch` fails at the end.
+- SDK plugins load again: the plugin runtime is started from the file it ships and
+  its list of plugins is read as it sends it.
+- Calls to the plugin runtime run one after another, each for its own plugin and
+  user. What a timed-out call still sends is not taken for the next one.
+- A plugin that logs a lot no longer stops the plugin runtime. Its log lines go to
+  the Rails log.
+- A plugin runtime that stops in the middle of an answer, or stops reading, no
+  longer blocks the other plugins past the time limit. One that stops reading is
+  started again.
+- SDK plugin endpoints and webhooks receive the exact request body and the client
+  address, so a plugin can check a webhook's signature.
+- A macro changes the department before it first assigns the ticket.
+
+### Changed
+
+- `Escalated::PollImapJob` handles up to 50 messages a run, one run per
+  mailbox at a time.
+
 ## [0.7.20] - 2026-12-29
 
 ### Security

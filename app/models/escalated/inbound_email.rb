@@ -19,7 +19,8 @@ module Escalated
       ignored: 'ignored'
     }
 
-    validates :from_email, presence: true
+    # '' when the message names no single sender.
+    validates :from_email, exclusion: { in: [nil], message: :blank }
     validates :to_email, presence: true
     validates :subject, presence: true
     validates :adapter, presence: true
@@ -27,6 +28,13 @@ module Escalated
 
     scope :unprocessed, -> { where(status: :pending) }
     scope :recent, -> { order(created_at: :desc) }
+
+    # Lock the row and tell whether the message still has no outcome: another
+    # worker may have taken it over. Call it in the transaction that processes it.
+    def lock_unprocessed!
+      lock!
+      pending? && ticket_id.nil?
+    end
 
     def mark_processed!(ticket:, reply: nil)
       update!(

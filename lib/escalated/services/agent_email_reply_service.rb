@@ -57,7 +57,7 @@ module Escalated
         #   8. text is left after cutting quoted history empty_body
         #
         # A first line of exactly "#note" makes it an internal note.
-        def process(message, address, inbound_email)
+        def process(message, address, inbound_email, retry_later: false)
           if message.auto_reply?
             inbound_email.mark_ignored!('auto_reply')
             log(:info, "Ignored an automatic reply to an agent address (inbound email #{inbound_email.id})")
@@ -71,7 +71,7 @@ module Escalated
           end
 
           ticket_id, user_id = verified
-          agent = find_user_by_id(user_id)
+          agent = find_user_by_id(user_id, retry_later: retry_later)
           return reject_agent_reply(inbound_email, REJECT_UNKNOWN_USER, ticket_id: ticket_id) unless agent
 
           ticket = Escalated::Ticket.find_by(id: ticket_id)
@@ -92,6 +92,9 @@ module Escalated
 
           post_agent_reply(ticket, agent, body, note, inbound_email)
         rescue StandardError => e
+          # The caller decides whether the message is tried again.
+          raise if InboundEmailService.database_error?(e)
+
           log(:error, "Failed to process agent email reply: #{e.message}")
           inbound_email.mark_failed!(e.message)
         end
@@ -129,7 +132,9 @@ module Escalated
 
         def post_agent_reply(ticket, agent, body, note, inbound_email)
           reply = nil
-          ActiveRecord::Base.transaction do
+          Escalated::ApplicationRecord.transaction do
+            next unless inbound_email.lock_unprocessed!
+
             # Through TicketService, so the customer is mailed exactly as for
             # a reply typed in the app. A note mails no customer.
             reply = Services::TicketService.reply(ticket, { body: body, author: agent, is_internal: note,
@@ -137,12 +142,15 @@ module Escalated
             InboundEmailService.reopen_after_reply(ticket, :agent, agent) unless note
             inbound_email.mark_processed!(ticket: ticket, reply: reply)
           end
+          return unless reply
 
           Rails.logger.info(
             "[Escalated::AgentEmailReplyService] Agent email reply posted on ticket #{ticket.reference} " \
             "(inbound email #{inbound_email.id}, reply #{reply.id}, internal note: #{note})"
           )
         rescue StandardError => e
+          raise if InboundEmailService.database_error?(e)
+
           Rails.logger.error("[Escalated::AgentEmailReplyService] Failed to post agent email reply: #{e.message}")
           inbound_email.mark_failed!(e.message)
         end
@@ -190,7 +198,11 @@ module Escalated
             "[Escalated::AgentEmailReplyService] Agent email reply rejected: #{reason} " \
             "(inbound email #{inbound_email.id}, ticket #{ticket&.id || ticket_id || '?'}, user #{agent&.id || '?'})"
           )
+          notify_rejection(reason, agent, ticket, ticket_id)
+        end
 
+        # A notice that cannot be sent does not change the outcome.
+        def notify_rejection(reason, agent, ticket, ticket_id)
           return if agent.nil? || SILENT_REJECTIONS.include?(reason)
           return unless Support::InboundEmailSettings.agent_replies_notify_on_rejection?
 
@@ -231,10 +243,12 @@ module Escalated
         # The host user with exactly this id (an integer, UUID or ULID as
         # written in the address), or nil. The id is compared as written, so
         # an integer column's lenient casting ("7abc" -> 7) cannot match.
-        def find_user_by_id(user_id)
+        def find_user_by_id(user_id, retry_later:)
           user = Escalated.configuration.user_model.find_by(id: user_id)
           user if user && user.id.to_s == user_id.to_s
         rescue StandardError => e
+          raise if retry_later && InboundEmailService.database_error?(e)
+
           Rails.logger.warn("[Escalated::AgentEmailReplyService] Failed to look up user by id: #{e.message}")
           nil
         end

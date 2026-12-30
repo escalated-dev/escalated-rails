@@ -57,7 +57,7 @@ module Escalated
         #   8. text is left after cutting quoted history empty_body
         #
         # A first line of exactly "#note" makes it an internal note.
-        def process(message, address, inbound_email)
+        def process(message, address, inbound_email, retry_later: false)
           if message.auto_reply?
             inbound_email.mark_ignored!('auto_reply')
             log(:info, "Ignored an automatic reply to an agent address (inbound email #{inbound_email.id})")
@@ -71,7 +71,7 @@ module Escalated
           end
 
           ticket_id, user_id = verified
-          agent = find_user_by_id(user_id)
+          agent = find_user_by_id(user_id, retry_later: retry_later)
           return reject_agent_reply(inbound_email, REJECT_UNKNOWN_USER, ticket_id: ticket_id) unless agent
 
           ticket = Escalated::Ticket.find_by(id: ticket_id)
@@ -236,10 +236,12 @@ module Escalated
         # The host user with exactly this id (an integer, UUID or ULID as
         # written in the address), or nil. The id is compared as written, so
         # an integer column's lenient casting ("7abc" -> 7) cannot match.
-        def find_user_by_id(user_id)
+        def find_user_by_id(user_id, retry_later:)
           user = Escalated.configuration.user_model.find_by(id: user_id)
           user if user && user.id.to_s == user_id.to_s
         rescue StandardError => e
+          raise if retry_later && InboundEmailService.database_error?(e)
+
           Rails.logger.warn("[Escalated::AgentEmailReplyService] Failed to look up user by id: #{e.message}")
           nil
         end

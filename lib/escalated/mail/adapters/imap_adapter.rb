@@ -32,6 +32,10 @@ module Escalated
         # its limit, so they cannot keep it from the messages behind them.
         REFUSED_LIMIT = 50
 
+        # Messages with an outcome from an earlier poll after which a poll
+        # stops. They do not count against its limit either.
+        RECORDED_LIMIT = 500
+
         # How long a poll that was killed keeps the mailbox.
         LOCK_TTL = 15.minutes
 
@@ -60,7 +64,10 @@ module Escalated
         # Yield unread messages one at a time, oldest first: the message (nil
         # when it could not be read), the error, and a text that names it in
         # the mailbox. A message is downloaded only when its turn comes, without
-        # marking it read, and marked read only when the block returns true.
+        # marking it read, and marked read only when the block returns true, or
+        # :recorded for one that already had its outcome. The block's fourth
+        # argument identifies the delivery, the same in every poll; nil when the
+        # server gives no UIDVALIDITY.
         #
         # One run at a time polls a mailbox, held through Rails.cache. A run
         # stops after HOLD_FOR, or when its lock is gone, and leaves the rest
@@ -145,9 +152,10 @@ module Escalated
           validity = uid_validity(imap)
           taken = 0
           refused = 0
+          recorded = 0
 
           unread.each do |uid|
-            break if taken == limit || refused == REFUSED_LIMIT || !hold.call
+            break if taken == limit || refused == REFUSED_LIMIT || recorded == RECORDED_LIMIT || !hold.call
 
             begin
               message, error = fetch_message(imap, uid)
@@ -161,10 +169,12 @@ module Escalated
             # The download may have been slow, so check again.
             break unless hold.call
 
-            taken += 1
             mailbox_id = "IMAP UID #{uid}#{", UIDVALIDITY #{validity}" if validity}"
-            message.message_id ||= delivery_id(config, validity, uid) if message && validity
-            store_seen(imap, uid) if yield(message, error, mailbox_id)
+            delivery = delivery_id(config, validity, uid) if validity
+            message.message_id ||= delivery if message
+            outcome = yield(message, error, mailbox_id, delivery)
+            outcome == :recorded ? recorded += 1 : taken += 1
+            store_seen(imap, uid) if outcome
           end
         end
 

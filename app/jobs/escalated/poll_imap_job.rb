@@ -42,8 +42,10 @@ module Escalated
       processed = 0
       failed = 0
 
-      unread = Escalated::Mail::Adapters::ImapAdapter.new.poll(limit: limit) do |message, error, mailbox_id|
-        record = process_message(message, error, mailbox_id)
+      unread = Escalated::Mail::Adapters::ImapAdapter.new.poll(limit: limit) do |message, error, *ids|
+        next :recorded if recorded?(message, ids.last)
+
+        record = process_message(message, error, *ids)
         record&.processed? ? processed += 1 : failed += 1
 
         # One still pending is offered again later.
@@ -59,20 +61,33 @@ module Escalated
 
     private
 
+    # Whether an earlier run saved the outcome but could not mark it read.
+    def recorded?(message, delivery_id)
+      ids = [message&.message_id, delivery_id].compact_blank
+      ids.any? && InboundEmail.where(message_id: ids).where.not(status: :pending).exists?
+    rescue StandardError => e
+      Rails.logger.warn("[Escalated::PollImapJob] Could not look up #{delivery_id}: #{e.message}")
+      false
+    end
+
     # The record of one message, or nil after a database error, which says
     # nothing about the message.
-    def process_message(message, error, mailbox_id)
+    def process_message(message, error, mailbox_id, delivery_id)
       raise error if message.nil?
 
       Services::InboundEmailService.process(message, adapter_name: 'imap', retry_later: true) ||
         raise(ArgumentError, 'The message has no sender or recipient.')
     rescue StandardError => e
       Rails.logger.error("[Escalated::PollImapJob] Failed to process #{mailbox_id}: #{e.message}")
-      record_unreadable(e, message, mailbox_id) unless Services::InboundEmailService.database_error?(e)
+      return if Services::InboundEmailService.database_error?(e)
+
+      record_unreadable(e, message, mailbox_id, delivery_id)
     end
 
-    def record_unreadable(error, message, mailbox_id)
-      Services::InboundEmailService.record_unreadable('imap', error, message: message, mailbox_id: mailbox_id)
+    def record_unreadable(error, message, mailbox_id, delivery_id)
+      Services::InboundEmailService.record_unreadable(
+        'imap', error, message: message, mailbox_id: mailbox_id, message_id: delivery_id
+      )
     rescue StandardError => e
       Rails.logger.error("[Escalated::PollImapJob] Could not record #{mailbox_id}: #{e.message}")
       nil

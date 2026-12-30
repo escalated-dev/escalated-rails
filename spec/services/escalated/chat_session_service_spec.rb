@@ -81,6 +81,18 @@ RSpec.describe Escalated::Services::ChatSessionService do
     end
   end
 
+  it 'refuses an agent who cannot see the department the ticket was just moved to' do
+    allow(Escalated.configuration).to receive(:visibility).and_return('department')
+    own, other = create_list(:escalated_department, 2)
+    own.agents << agent
+    session = create(:escalated_chat_session, :waiting)
+    session.ticket.update!(department_id: own.id)
+    Escalated::Ticket.where(id: session.ticket_id).update_all(department_id: other.id)
+
+    expect { described_class.assign_agent(session, agent.id, only_waiting: true) }.to raise_error(ArgumentError)
+    expect(session.reload).to be_waiting
+  end
+
   describe '.end_chat' do
     let(:session) { create(:escalated_chat_session, :active, agent: agent) }
 

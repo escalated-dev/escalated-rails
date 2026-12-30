@@ -40,6 +40,7 @@ RSpec.describe Escalated::Mail::AddressParser do
     'b@example.org: a@example.com',
     'Jane <a@example.com (Work) b@example.org>',
     'Jane <a(x)b@example.com>',
+    'a(x)b@example.com',
     'Jane <a@example.com (Work>',
     'Jane Doe',
     'a@example.com b@example.org'

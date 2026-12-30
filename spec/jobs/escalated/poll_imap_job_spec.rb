@@ -122,6 +122,29 @@ RSpec.describe Escalated::PollImapJob do
     expect(seen).to eq([8])
   end
 
+  it 'gets past messages the server never marks read, with one record each' do
+    mailbox.merge!(6 => nil, 7 => mail(7), 8 => mail(8))
+    allow(imap).to receive(:uid_store).and_raise(refusal)
+
+    results = Array.new(4) { described_class.new.perform(limit: 1) }
+
+    expect(results.pluck(:processed, :failed)).to eq([[0, 1], [1, 0], [1, 0], [0, 0]])
+    expect(Escalated::InboundEmail.order(:id).pluck(:status)).to eq(%w[failed processed processed])
+    expect(Escalated::Ticket.count).to eq(2)
+  end
+
+  it 'leaves mail unread while its sender cannot be looked up' do
+    user = create(:user, email: 'owner@example.com')
+    mailbox[7] = mail(7)
+    allow(User).to receive(:find_by).and_raise(ActiveRecord::ConnectionNotEstablished)
+    described_class.new.perform
+    expect(seen).to be_empty
+
+    allow(User).to receive(:find_by).and_call_original
+    described_class.new.perform
+    expect(Escalated::Ticket.sole.requester).to eq(user)
+  end
+
   it 'does not count refused downloads against the limit, up to a bound' do
     stub_const('Escalated::Mail::Adapters::ImapAdapter::REFUSED_LIMIT', 2)
     mailbox.merge!(5 => refusal, 7 => mail(7))

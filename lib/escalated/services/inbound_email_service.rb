@@ -66,7 +66,7 @@ module Escalated
           end
 
           begin
-            handle(message, inbound_email)
+            handle(message, inbound_email, retry_later: retry_later)
           rescue StandardError => e
             Rails.logger.error(
               '[Escalated::InboundEmailService] Failed to process message: ' \
@@ -90,13 +90,16 @@ module Escalated
 
         # Record a message that could not be read or saved, so a poller can
         # count it as handled. Holds only what fits in any database; the message
-        # itself stays in the mailbox, where mailbox_id names it.
+        # itself stays in the mailbox, where mailbox_id names it. With a
+        # message_id a message offered again keeps its one record.
         #
         # @return [Escalated::InboundEmail]
-        def record_unreadable(adapter_name, error, message: nil, mailbox_id: nil)
+        def record_unreadable(adapter_name, error, message: nil, mailbox_id: nil, message_id: nil)
           text = ->(value, limit) { value.to_s.dup.force_encoding('UTF-8').scrub.delete("\u0000").first(limit) }
 
-          Escalated::InboundEmail.create!(
+          record = Escalated::InboundEmail.find_by(message_id: message_id) if message_id
+          record ||= Escalated::InboundEmail.new(message_id: message_id)
+          record.update!(
             from_email: text.call(message&.from_email, 250),
             to_email: text.call(message&.to_email, 250).presence || '(unknown)',
             subject: text.call(message&.subject, 200).presence || '(unreadable message)',
@@ -105,6 +108,7 @@ module Escalated
             error_message: text.call([mailbox_id, error.message].compact.join(': '), 1000),
             processed_at: Time.current
           )
+          record
         end
 
         # Reopen a resolved or closed ticket after an emailed reply, as
@@ -152,17 +156,19 @@ module Escalated
 
         private
 
-        def handle(message, inbound_email)
+        def handle(message, inbound_email, retry_later:)
           # A reply sent to a staff member's own Reply-To (agent reply by
           # email). Handled completely here: it either posts on the ticket as
           # that staff member or is rejected, and never opens a ticket.
           agent_address = agent_reply_address(message)
-          return AgentEmailReplyService.process(message, agent_address, inbound_email) if agent_address
+          if agent_address
+            return AgentEmailReplyService.process(message, agent_address, inbound_email, retry_later: retry_later)
+          end
 
           # On the connection of the inbound email, so the ticket and the mark
           # on its record are saved together.
           Escalated::ApplicationRecord.transaction do
-            ticket, reply = resolve_and_process(message)
+            ticket, reply = resolve_and_process(message, retry_later: retry_later)
             inbound_email.mark_processed!(ticket: ticket, reply: reply)
           end
         end
@@ -210,7 +216,7 @@ module Escalated
         # From header. Anything else becomes a new ticket, so no mail is lost.
         #
         # @return [Array(Ticket, Reply|nil)] the ticket and optional reply
-        def resolve_and_process(message)
+        def resolve_and_process(message, retry_later:)
           ticket = find_existing_ticket(message)
 
           if ticket && requester_sender?(ticket, message)
@@ -224,7 +230,7 @@ module Escalated
               )
             end
 
-            [create_new_ticket(message), nil]
+            [create_new_ticket(message, retry_later: retry_later), nil]
           end
         end
 
@@ -322,8 +328,8 @@ module Escalated
         # Look up the user by email; if not found, create as guest ticket.
         #
         # @return [Escalated::Ticket]
-        def create_new_ticket(message)
-          user = find_user_by_email(message.from_email)
+        def create_new_ticket(message, retry_later:)
+          user = find_user_by_email(message.from_email, retry_later: retry_later)
           subject = message.clean_subject.presence || message.subject
           description = get_sanitized_body(message)
 
@@ -458,12 +464,14 @@ module Escalated
         #
         # @param email [String]
         # @return [User, nil]
-        def find_user_by_email(email)
+        def find_user_by_email(email, retry_later:)
           return nil if email.blank?
 
           user_class = Escalated.configuration.user_model
           user_class.find_by(email: email.downcase.strip) if user_class.respond_to?(:find_by)
         rescue StandardError => e
+          raise if retry_later && database_error?(e)
+
           Rails.logger.warn(
             "[Escalated::InboundEmailService] Failed to look up user by email: #{e.message}"
           )

@@ -50,13 +50,16 @@ module Escalated
         # agents accepting together, one gets it.
         def assign_agent(session, agent_id, only_waiting: false)
           ticket = session.ticket
-          raise ArgumentError, 'Agent cannot access this ticket' unless TicketAccess.eligible_agent?(agent_id, ticket)
-
           assigned = session.with_lock do
             # The lock reloads the session, and the acting agent may not be
             # able to load the ticket again after transferring it.
             session.ticket = ticket
             next false if only_waiting && !session.waiting?
+
+            # As it is now: a transfer may have moved it since it was read.
+            ticket.lock!
+            eligible = TicketAccess.eligible_agent?(agent_id, ticket)
+            raise ArgumentError, 'Agent cannot access this ticket' unless eligible
 
             session.update!(agent_id: agent_id, status: 'active', started_at: Time.current)
             ticket.update!(assigned_to: agent_id, status: :in_progress)

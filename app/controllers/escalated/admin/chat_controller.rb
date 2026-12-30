@@ -36,6 +36,8 @@ module Escalated
         Services::CapacityService.new.increment_load(escalated_current_user.id, channel: 'chat')
 
         render json: { session: session_json(@session.reload) }
+      rescue ArgumentError => e
+        render json: { error: e.message }, status: :unprocessable_content
       end
 
       # POST /admin/chat/:id/end

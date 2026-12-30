@@ -105,6 +105,16 @@ RSpec.describe Escalated::Services::AgentEmailReplyService do
     expect(open_at_write).to eq(1)
   end
 
+  it 'raises a failed lookup of the agent only for a caller that tries again' do
+    mail = agent_email(agent_address)
+    allow(User).to receive(:find_by).and_raise(ActiveRecord::ConnectionNotEstablished)
+
+    expect { Escalated::Services::InboundEmailService.process(mail, adapter_name: 'imap', retry_later: true) }
+      .to raise_error(ActiveRecord::ConnectionNotEstablished)
+    expect(Escalated::InboundEmail.count).to eq(0)
+    expect(process(mail).error_message).to eq('unknown_user')
+  end
+
   it 'finds the agent address in Delivered-To when the adapter reports another recipient' do
     inbound = process(agent_email("support@#{domain}", headers: { 'Delivered-To' => agent_address }))
 

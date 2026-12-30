@@ -74,6 +74,9 @@ module Escalated
                 # From here on, bare is what follows the brackets.
                 bare = +''.b
                 at = false
+              else
+                # A comment separates what is around it, as a space does.
+                bare << ' '
               end
               index = ending + 1
               next

@@ -78,9 +78,8 @@ module Escalated
             poll_mailbox(config, limit, -> { holding?(started, lock_key, token) }, &)
           ensure
             # Later than that, let it run out: it may be another run's by now.
-            if monotonic_now - started < HOLD_FOR && Rails.cache.read(lock_key) == token
-              Rails.cache.delete(lock_key)
-            end
+            still_held = monotonic_now - started < HOLD_FOR && Rails.cache.read(lock_key) == token
+            Rails.cache.delete(lock_key) if still_held
           end
         end
 
@@ -159,7 +158,7 @@ module Escalated
         def holding?(started, lock_key, token)
           return true if monotonic_now - started < HOLD_FOR && [nil, token].include?(Rails.cache.read(lock_key))
 
-          Rails.logger.warn('[Escalated::ImapAdapter] The hold on the mailbox ran out; the rest waits for the next poll')
+          Rails.logger.warn('[Escalated::ImapAdapter] The hold on the mailbox ran out; stopped until the next poll')
           false
         end
 

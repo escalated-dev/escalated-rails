@@ -86,7 +86,8 @@ RSpec.describe 'Escalated Action Cable channels' do # rubocop:disable RSpec/Desc
 
   it 'refuses a visitor who does not hold the chat session' do
     [{}, { session: 'guess' }].each do |params|
-      expect(subscribe(Escalated::ChatChannel, nil, ticket_id: ticket.id, **params).send(:subscription_rejected?)).to be_truthy
+      visitor = subscribe(Escalated::ChatChannel, nil, ticket_id: ticket.id, **params)
+      expect(visitor.send(:subscription_rejected?)).to be_truthy
     end
   end
 

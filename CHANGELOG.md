@@ -50,7 +50,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   only once it is saved. In synced mode, so does every event for the cloud.
 - A chat accepted while it is being transferred no longer ends up with an agent
   but an unassigned ticket.
-- A newsletter paused after too many bounces is no longer mailed.
+- A newsletter paused after too many bounces is no longer mailed, also not the rest
+  of a batch that is under way. A slow batch is no longer mailed twice.
 - Two runs of `escalated:newsletters:dispatch` at the same time no longer send a
   newsletter twice.
 - A newsletter that cannot be planned stays scheduled and no longer keeps the

@@ -44,6 +44,22 @@ RSpec.describe Escalated::Newsletter::Dispatcher do
     expect(waiting.reload.status).to eq('pending')
   end
 
+  it 'claims each delivery when its turn comes, and stops at a pause' do
+    first, second = create_list(:escalated_newsletter_delivery, 2, newsletter: newsletter, status: 'pending')
+    second_status = nil
+    allow(renderer).to receive(:render) do
+      second_status = second.reload.status
+      newsletter.update!(status: 'paused')
+      '<p>Hello</p>'
+    end
+
+    dispatcher.dispatch_batch
+
+    expect(second_status).to eq('pending')
+    expect(ActionMailer::Base.deliveries.size).to eq(1)
+    expect([first, second].map { |delivery| delivery.reload.status }).to eq(%w[sent pending])
+  end
+
   it 'respects batch size and finalizes completed newsletters' do
     allow(Escalated.configuration).to receive(:newsletter_batch_size).and_return(2)
     create_list(:escalated_newsletter_delivery, 5, newsletter: newsletter, status: 'pending')

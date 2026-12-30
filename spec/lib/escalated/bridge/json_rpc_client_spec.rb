@@ -71,6 +71,18 @@ RSpec.describe Escalated::Bridge::JsonRpcClient do
     [answers, runtime].each(&:close)
   end
 
+  it 'gives up a write that the runtime does not take, and closes its stdin' do
+    sent, host = IO.pipe
+    answers, runtime = IO.pipe
+    client = described_class.new(host, answers)
+
+    expect { Timeout.timeout(5) { client.call('endpoint', { body: 'x' * 1_000_000 }, 0.1, nil) } }
+      .to raise_error(/JSON-RPC timeout writing/)
+    expect(host).to be_closed
+  ensure
+    [sent, host, answers, runtime].each(&:close)
+  end
+
   it 'serves a callback of an outer call in its own context while a nested call waits' do
     sent, host = IO.pipe
     answers, runtime = IO.pipe

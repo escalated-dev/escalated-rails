@@ -32,7 +32,8 @@ module Escalated
             announce { Escalated::TicketMailer.new_ticket(ticket).deliver_later }
           end
           NotificationService.dispatch_after_commit(:ticket_created, ticket: ticket)
-          announce { Escalated::Broadcasting.ticket_created(ticket) }
+          at_event = NotificationService.snapshot(ticket)
+          announce { Escalated::Broadcasting.ticket_created(at_event) }
         end
 
         def update(ticket, params, actor:)
@@ -52,7 +53,8 @@ module Escalated
           end
           NotificationService.dispatch_after_commit(:status_changed, ticket: result, status: new_status,
                                                                      old_status: old_status, actor: actor)
-          announce { Escalated::Broadcasting.ticket_status_changed(result, old_status, new_status) }
+          at_event = NotificationService.snapshot(result)
+          announce { Escalated::Broadcasting.ticket_status_changed(at_event, old_status, new_status) }
 
           result
         end

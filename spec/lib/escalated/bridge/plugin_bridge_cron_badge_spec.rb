@@ -113,6 +113,20 @@ RSpec.describe Escalated::Bridge::PluginBridge do
     expect(rpc.calls.map { |_method, params, _timeout| params['hook'] }).to eq(%w[first third])
   end
 
+  it 'drops a runtime that no longer reads' do
+    sent, stdin = IO.pipe
+    bridge.instance_variable_set(:@stdin, stdin)
+    runtime do
+      stdin.close
+      raise 'JSON-RPC timeout writing to the plugin runtime'
+    end
+
+    expect(bridge.badge('@acme/crm', 'Count', user: user)).to be_nil
+    expect(bridge.instance_variable_get(:@rpc)).to be_nil
+  ensure
+    sent.close
+  end
+
   it 'starts the file the runtime package ships' do
     allow(bridge).to receive(:runtime_available?).and_return(true)
     allow(Open3).to receive(:popen3).and_raise(Errno::ENOENT)

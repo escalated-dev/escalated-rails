@@ -110,7 +110,9 @@ RSpec.describe 'Escalated Action Cable channels' do # rubocop:disable RSpec/Desc
   it 'passes an event of the host on unchanged' do
     message = { 'event' => 'shop.order_shipped', 'data' => { 'order' => 5 } }
 
-    expect(Escalated::Broadcasting.for_requester(message, requester)).to eq(message)
+    [message, 'refresh', [1, 2]].each do |sent|
+      expect(Escalated::Broadcasting.for_requester(sent, requester)).to eq(sent)
+    end
   end
 
   describe 'two-factor' do

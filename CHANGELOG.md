@@ -71,8 +71,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   user. What a timed-out call still sends is not taken for the next one.
 - A plugin that logs a lot no longer stops the plugin runtime. Its log lines go to
   the Rails log.
-- A plugin runtime that stops in the middle of an answer no longer blocks the
-  other plugins past the time limit.
+- A plugin runtime that stops in the middle of an answer, or stops reading, no
+  longer blocks the other plugins past the time limit. One that stops reading is
+  started again.
 - SDK plugin endpoints and webhooks receive the exact request body and the client
   address, so a plugin can check a webhook's signature.
 - A macro changes the department before it first assigns the ticket.

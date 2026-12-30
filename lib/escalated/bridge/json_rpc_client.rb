@@ -15,6 +15,8 @@ module Escalated
       # Maximum message size: 10 MB
       MAX_MESSAGE_SIZE = 10 * 1024 * 1024
       READ_SIZE = 64 * 1024
+      # Seconds for a message that belongs to no call with a deadline of its own.
+      WRITE_TIMEOUT = 5
 
       # @param stdin  [IO]  writable pipe to the subprocess stdin
       # @param stdout [IO]  readable pipe from the subprocess stdout
@@ -41,6 +43,7 @@ module Escalated
       # @return [Object] The JSON-RPC result
       # @raise [RuntimeError] On timeout or protocol error
       def call(method, params, timeout_seconds, ctx_handler)
+        deadline = monotonic_now + timeout_seconds
         id = @next_id
         @next_id += 1
 
@@ -52,8 +55,8 @@ module Escalated
         )
 
         @waiting[id] = ctx_handler
-        write_line(message)
-        wait_for_response(id, timeout_seconds, ctx_handler)
+        write_line(message, deadline)
+        wait_for_response(id, deadline, ctx_handler)
       ensure
         @waiting.delete(id)
         @answers.delete(id)
@@ -135,16 +138,14 @@ module Escalated
       # interleaved ctx.* requests to ctx_handler in the meantime.
       #
       # @param expected_id     [Integer]
-      # @param timeout_seconds [Integer]
+      # @param deadline        [Float]   on the monotonic clock
       # @param ctx_handler     [#call]
       # @return [Object]
-      def wait_for_response(expected_id, timeout_seconds, ctx_handler)
-        deadline = Time.zone.now + timeout_seconds
-
+      def wait_for_response(expected_id, deadline, ctx_handler)
         loop do
           return answer_result(@answers[expected_id]) if @answers.key?(expected_id)
 
-          remaining = deadline - Time.zone.now
+          remaining = deadline - monotonic_now
 
           raise "JSON-RPC timeout waiting for response to request ##{expected_id}" if remaining <= 0
 
@@ -219,16 +220,27 @@ module Escalated
         end
       end
 
-      # Write a newline-terminated line to the subprocess stdin.
+      # Write a newline-terminated line to the subprocess stdin. When the
+      # runtime does not take it in time, half a line may be left there, so
+      # stdin is closed and the runtime has to be started again.
       #
-      # @param data [String]
-      def write_line(data)
+      # @param data     [String]
+      # @param deadline [Float]  on the monotonic clock
+      def write_line(data, deadline = monotonic_now + WRITE_TIMEOUT)
         raise 'Plugin runtime stdin is not available' unless @stdin && !@stdin.closed?
 
-        written = @stdin.write("#{data}\n")
-        raise 'Failed to write to plugin runtime stdin' unless written
-
-        @stdin.flush
+        rest = "#{data}\n".b
+        until rest.empty?
+          written = @stdin.write_nonblock(rest, exception: false)
+          if written != :wait_writable
+            rest = rest.byteslice(written..)
+          elsif (remaining = deadline - monotonic_now).positive?
+            @stdin.wait_writable(remaining)
+          else
+            @stdin.close
+            raise 'JSON-RPC timeout writing to the plugin runtime'
+          end
+        end
       end
     end
   end

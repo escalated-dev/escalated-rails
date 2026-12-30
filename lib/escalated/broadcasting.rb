@@ -53,6 +53,8 @@ module Escalated
       # staff email addresses. An event Escalated does not send is the host's
       # own and passes unchanged.
       def for_requester(message, user = nil)
+        return message unless message.is_a?(Hash)
+
         message = message.deep_stringify_keys
         fields = REQUESTER_FIELDS[message['event']]
         return message unless fields

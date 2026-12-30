@@ -295,6 +295,10 @@ module Escalated
           @context_handler.serve(plugin, user: user) { @context_handler.call(ctx_method, ctx_params) }
         end
         @rpc.call(method, params, timeout, handler)
+      rescue StandardError
+        # Closed by the client: the runtime no longer reads.
+        teardown if @stdin&.closed?
+        raise
       end
 
       # The exact body and client address, for a runtime that takes them.
@@ -498,13 +502,9 @@ module Escalated
       # Close the subprocess and clean up all handles.
       def teardown
         [@stdin, @stdout, @stderr].each do |io|
-          next unless io
-
-          begin
-            io.close
-          rescue StandardError
-            nil
-          end
+          io&.close
+        rescue StandardError
+          nil
         end
 
         if @wait_thr&.alive?

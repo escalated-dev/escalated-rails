@@ -28,8 +28,12 @@ module Escalated
         def dispatch_after_commit(event, payload)
           at_event = nil
           after_commit { dispatch(event, at_event ? payload.merge(ticket_at_event: at_event) : payload) }
-          ticket = payload[:ticket]
-          at_event = ticket.class.instantiate(ticket.attributes_for_database) if ticket.is_a?(Escalated::Ticket)
+          at_event = snapshot(payload[:ticket])
+        end
+
+        # A copy of the ticket as it is now.
+        def snapshot(ticket)
+          ticket.is_a?(Escalated::Ticket) ? ticket.class.instantiate(ticket.attributes_for_database) : ticket
         end
 
         def dispatch(event, payload = {})

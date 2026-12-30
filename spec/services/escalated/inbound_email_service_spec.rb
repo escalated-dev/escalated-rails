@@ -142,6 +142,22 @@ RSpec.describe Escalated::Services::InboundEmailService do
     expect(ticket.reload).to have_attributes(status: 'reopened', priority: 'urgent', ticket_type: 'incident')
   end
 
+  it 'broadcasts each status change with the ticket as it was then' do
+    ticket = create(:escalated_ticket, requester: requester)
+    seen = []
+    allow(Escalated::Broadcasting).to receive(:enabled?).and_return(true)
+    allow(ActionCable.server).to receive(:broadcast) do |channel, payload|
+      seen << payload[:data].values_at(:status, :new_status) if channel == 'escalated_agents'
+    end
+
+    Escalated::ApplicationRecord.transaction do
+      Escalated::Services::TicketService.resolve(ticket, actor: nil)
+      Escalated::Services::TicketService.close(ticket, actor: nil)
+    end
+
+    expect(seen).to eq([%w[resolved resolved], %w[closed closed]])
+  end
+
   describe 'a redelivered message' do
     it 'returns the existing record instead of raising, and opens one ticket' do
       msg = message(message_id: '<redelivered@mail.example.net>')

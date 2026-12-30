@@ -284,7 +284,7 @@ module Escalated
           InboundMessage.new(
             from_email: from_email,
             from_name: decode_header(from_name),
-            to_email: parse_recipient(header_values(raw_headers, 'To').join(', ')),
+            to_email: recipient(raw_headers),
             subject: decode_header(header_values(raw_headers, 'Subject').first).presence || '(no subject)',
             # The raw body only when no part could be read, as it is raw MIME.
             body_text: body_text.presence || (raw_body if body_html.blank?),
@@ -296,6 +296,16 @@ module Escalated
             attachments: attachments,
             authentication: authentication(raw_headers)
           )
+        end
+
+        # To, or where the mail was delivered when that names no address, as in
+        # a blind copy to "undisclosed-recipients:;".
+        def recipient(raw_headers)
+          %w[To Delivered-To X-Original-To].each do |name|
+            email = parse_recipient(header_values(raw_headers, name).join(', '))
+            return email if email.present?
+          end
+          ''
         end
 
         # Every value of a header, unfolded, top first; blank ones left out.

@@ -108,7 +108,10 @@ module Escalated
           session.with_lock do
             session.ticket = ticket
             ticket.lock!
-            if new_agent_id && !TicketAccess.eligible_agent?(new_agent_id, ticket)
+            # Against the department the ticket goes to.
+            target = ticket.dup
+            target.department_id = department_id if department_id
+            if new_agent_id && !TicketAccess.eligible_agent?(new_agent_id, target)
               raise ArgumentError, 'Agent cannot access this ticket'
             end
 

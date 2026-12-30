@@ -97,13 +97,13 @@ module Escalated
       end
 
       # Read one line from stdout (blocks until data is available or timeout).
-      # Returns nil on EOF/error.
+      # Returns nil on EOF/error and '' when nothing came in time.
       #
       # @param timeout_seconds [Integer]
       # @return [String, nil]
       def read_line(timeout_seconds)
         ready = IO.select([@stdout], nil, nil, timeout_seconds)
-        return nil if ready.nil?
+        return '' if ready.nil?
 
         line = @stdout.gets
         return nil if line.nil?

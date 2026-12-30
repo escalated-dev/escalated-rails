@@ -274,6 +274,14 @@ RSpec.describe Escalated::PollImapJob do
     expect(adapter.poll { taken << 'again' }).to eq(0)
   end
 
+  it 'takes the delivery address when To names none' do
+    mailbox[7] = mail(7).sub('To: support@support.example.com',
+                             "Delivered-To: support@support.example.com\r\nTo: undisclosed-recipients:;")
+
+    expect(described_class.new.perform).to include(processed: 1)
+    expect(Escalated::InboundEmail.sole.to_email).to eq('support@support.example.com')
+  end
+
   it 'keeps the case of a recipient before the @' do
     mailbox[7] = mail(7).sub('support@support.example.com', 'Support <reply+01HXYZ@Support.Example.com>')
 

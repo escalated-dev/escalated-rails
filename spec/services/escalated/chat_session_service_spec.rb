@@ -128,6 +128,22 @@ RSpec.describe Escalated::Services::ChatSessionService do
       expect(session.ticket.reload.assigned_to).to eq(new_agent.id)
     end
 
+    it 'checks the agent against the department the chat goes to' do
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+      own, other = create_list(:escalated_department, 2)
+      own.agents << agent
+      other.agents << new_agent
+      session.ticket.update!(department_id: own.id)
+
+      expect { described_class.transfer_chat(session, agent.id, department_id: other.id) }
+        .to raise_error(ArgumentError)
+      expect(session.ticket.reload.department_id).to eq(own.id)
+
+      described_class.transfer_chat(session, new_agent.id, department_id: other.id)
+      expect(session.reload.agent_id).to eq(new_agent.id)
+      expect(session.ticket.reload).to have_attributes(department_id: other.id, assigned_to: new_agent.id)
+    end
+
     it 'requeues the chat and unassigns its ticket together or not at all' do
       allow(session.ticket).to receive(:update!).and_wrap_original do |original, attributes|
         raise ActiveRecord::Deadlocked if attributes.key?(:assigned_to)

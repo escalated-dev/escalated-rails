@@ -157,12 +157,11 @@ module Escalated
       end
 
       def destroy
-        unless @newsletter.status == 'draft'
-          return render plain: 'Only drafts can be deleted', status: :unprocessable_content
-        end
+        # Read again under the lock: sending may have started meanwhile.
+        deleted = @newsletter.with_lock { @newsletter.status == 'draft' && @newsletter.destroy! }
+        return redirect_to admin_newsletters_path if deleted
 
-        @newsletter.destroy!
-        redirect_to admin_newsletters_path
+        render plain: 'Only drafts can be deleted', status: :unprocessable_content
       end
 
       private

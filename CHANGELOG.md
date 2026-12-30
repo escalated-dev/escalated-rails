@@ -48,12 +48,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   other gets a 422.
 - Webhooks, broadcasts and mail about a ticket or reply made from an email go out
   only once it is saved. In synced mode, so does every event for the cloud.
+- Mail read over IMAP without an address in its To header, such as a blind copy,
+  uses the address it was delivered to.
+- A chat transferred to an agent and a department at once goes only to an agent
+  who can see that department.
 - A chat accepted while it is being transferred no longer ends up with an agent
   but an unassigned ticket.
 - A newsletter paused after too many bounces is no longer mailed, also not the rest
   of a batch that is under way. A slow batch is no longer mailed twice.
 - Two runs of `escalated:newsletters:dispatch` at the same time no longer send a
   newsletter twice.
+- A draft newsletter that starts sending while it is being deleted is kept.
 - A newsletter that cannot be planned stays scheduled and no longer keeps the
   others from being sent. `escalated:newsletters:dispatch` fails at the end.
 - SDK plugins load again: the plugin runtime is started from the file it ships and

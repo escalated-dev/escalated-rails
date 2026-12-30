@@ -22,6 +22,16 @@ RSpec.describe Escalated::Bridge::JsonRpcClient do
     [sent, host, answers, runtime].each(&:close)
   end
 
+  it 'tells a closed pipe from a timeout' do
+    sent, host = IO.pipe
+    answers, runtime = IO.pipe
+    runtime.close
+
+    expect { described_class.new(host, answers).call('endpoint', {}, 5, nil) }.to raise_error(/connection lost/)
+  ensure
+    [sent, host, answers].each(&:close)
+  end
+
   it 'serves a callback of an outer call in its own context while a nested call waits' do
     sent, host = IO.pipe
     answers, runtime = IO.pipe

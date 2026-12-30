@@ -100,6 +100,19 @@ RSpec.describe 'Escalated newsletter HTTP layer', type: :request do
     end
   end
 
+  it 'keeps a draft that started sending while it was being deleted' do
+    sign_in_as(admin)
+    newsletter = create(:escalated_newsletter, status: 'draft')
+    stale = Escalated::Newsletter.find(newsletter.id)
+    newsletter.update!(status: 'sending')
+    allow(Escalated::Newsletter).to receive(:find).and_return(stale)
+
+    delete "/support/admin/newsletters/#{newsletter.id}"
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(Escalated::Newsletter.where(id: newsletter.id)).to exist
+  end
+
   describe 'editing a newsletter' do
     let(:newsletter) { create(:escalated_newsletter, status: 'draft', subject: 'Before') }
 

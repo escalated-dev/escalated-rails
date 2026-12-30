@@ -62,6 +62,7 @@ module Escalated
         @pending_action_count = 0
 
         @lock = Monitor.new
+        @queue_lock = Mutex.new
         @http_contract = false
       end
 
@@ -102,20 +103,20 @@ module Escalated
       # @param hook  [String]
       # @param event [Hash]
       def dispatch_action(hook, event)
+        # Counted before the wait for the lock, so waiting threads count too.
+        depth = @queue_lock.synchronize { @pending_action_count += 1 }
+        if depth > MAX_QUEUE_DEPTH
+          Rails.logger.warn("[Escalated::Bridge] Action queue full — dropping action '#{hook}'")
+          return
+        end
+
         @lock.synchronize do
           return unless ensure_alive
-
-          if @pending_action_count >= MAX_QUEUE_DEPTH
-            Rails.logger.warn("[Escalated::Bridge] Action queue full — dropping action '#{hook}'")
-            return
-          end
 
           # Only active plugins get hooks. The runtime loads every installed
           # plugin, so the active names go along for a runtime that gates on them.
           active = SdkPluginActivation.active_names(@manifests.keys)
           return if active.empty?
-
-          @pending_action_count += 1
 
           begin
             serve('action', { 'hook' => hook, 'event' => event, 'plugins' => active }, TIMEOUT_ACTION,
@@ -123,10 +124,10 @@ module Escalated
           rescue StandardError => e
             Rails.logger.warn("[Escalated::Bridge] Action '#{hook}' failed: #{e.message}")
             handle_crash
-          ensure
-            @pending_action_count -= 1
           end
         end
+      ensure
+        @queue_lock.synchronize { @pending_action_count -= 1 }
       end
 
       # Apply a filter hook through SDK plugins.

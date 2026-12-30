@@ -43,7 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   as failed and does not hold up the others.
 - A chat that two agents accept at the same moment goes to one of them. The
   other gets a 422.
-- A macro assigns the ticket after its department changes.
+- A macro changes the department before it first assigns the ticket.
 
 ### Changed
 

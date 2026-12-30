@@ -31,6 +31,10 @@ module Escalated
         # How long a poll that was killed keeps the mailbox.
         LOCK_TTL = 15.minutes
 
+        # How long a run takes new messages. The rest of LOCK_TTL is for the
+        # message in hand.
+        HOLD_FOR = 10.minutes
+
         # Connect to the configured IMAP server and fetch unread messages,
         # marking each one read. Use #poll to mark a message read only once it
         # was handled.
@@ -54,8 +58,8 @@ module Escalated
         # the mailbox. A message is downloaded only when its turn comes, without
         # marking it read, and marked read only when the block returns true.
         #
-        # One run at a time polls a mailbox, held through Rails.cache; a run
-        # that loses its hold stops before its next message.
+        # One run at a time polls a mailbox, held through Rails.cache. A run
+        # stops after HOLD_FOR and leaves the rest unread for the next one.
         #
         # @param limit [Integer, nil] most messages to yield; nil for all
         # @return [Integer] how many messages were unread
@@ -64,15 +68,19 @@ module Escalated
           lock_key = "escalated:imap_poll:#{Digest::SHA256.hexdigest(config.values_at(:host, :port, :username,
                                                                                       :mailbox).join("\n"))}"
           token = SecureRandom.hex(16)
+          started = monotonic_now
           unless Rails.cache.write(lock_key, token, unless_exist: true, expires_in: LOCK_TTL)
             Rails.logger.info('[Escalated::ImapAdapter] The mailbox is still being polled by another run')
             return 0
           end
 
           begin
-            poll_mailbox(config, limit, -> { keep_hold(lock_key, token) }, &)
+            poll_mailbox(config, limit, -> { holding?(started, lock_key, token) }, &)
           ensure
-            Rails.cache.delete(lock_key) if Rails.cache.read(lock_key) == token
+            # Later than that, let it run out: it may be another run's by now.
+            if monotonic_now - started < HOLD_FOR && Rails.cache.read(lock_key) == token
+              Rails.cache.delete(lock_key)
+            end
           end
         end
 
@@ -116,11 +124,19 @@ module Escalated
             (limit ? unread.first(limit) : unread).each do |uid|
               break unless hold.call
 
-              message, error = fetch_message(imap, uid)
+              begin
+                message, error = fetch_message(imap, uid)
+              rescue Net::IMAP::NoResponseError, Net::IMAP::BadResponseError => e
+                # The server would not hand it over now, which says nothing
+                # about the message: it stays unread for the next poll.
+                Rails.logger.warn("[Escalated::ImapAdapter] Could not download message #{uid}: #{e.message}")
+                next
+              end
               # The download may have been slow, so check again.
               break unless hold.call
 
               mailbox_id = "IMAP UID #{uid}#{", UIDVALIDITY #{validity}" if validity}"
+              message.message_id ||= delivery_id(config, validity, uid) if message && validity
               imap.uid_store(uid, '+FLAGS', [:Seen]) if yield(message, error, mailbox_id)
             end
           rescue Net::IMAP::Error => e
@@ -137,16 +153,25 @@ module Escalated
           unread.size
         end
 
-        # Extend the hold on the mailbox. False once another run has taken it.
-        def keep_hold(lock_key, token)
-          holder = Rails.cache.read(lock_key)
-          if holder.nil? || holder == token
-            Rails.cache.write(lock_key, token, unless_exist: holder.nil?, expires_in: LOCK_TTL)
-            return true if [nil, token].include?(Rails.cache.read(lock_key))
-          end
+        # Whether this run may still take a message. The hold is never extended,
+        # so no other run can have it while HOLD_FOR lasts; the cache is read in
+        # case it was cleared.
+        def holding?(started, lock_key, token)
+          return true if monotonic_now - started < HOLD_FOR && [nil, token].include?(Rails.cache.read(lock_key))
 
-          Rails.logger.warn('[Escalated::ImapAdapter] Lost the hold on the mailbox; stopped early')
+          Rails.logger.warn('[Escalated::ImapAdapter] The hold on the mailbox ran out; the rest waits for the next poll')
           false
+        end
+
+        def monotonic_now
+          Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        end
+
+        # Stands in for a missing Message-ID, so a message offered again after
+        # a run that died is recognised. The same for every poll of a mailbox.
+        def delivery_id(config, validity, uid)
+          key = [*config.values_at(:host, :port, :username, :mailbox), validity, uid].join("\n")
+          "<imap-#{Digest::SHA256.hexdigest(key)}@escalated.invalid>"
         end
 
         # Names the mailbox's UIDs, or nil when the server does not give it.
@@ -179,15 +204,14 @@ module Escalated
         end
 
         # [message, nil], or [nil, error] for a message that cannot be read.
-        # BODY.PEEK leaves it unread. A lost connection is raised: it says
-        # nothing about the message.
+        # BODY.PEEK leaves it unread. A lost connection or a refusal of the
+        # server is raised: it says nothing about the message.
         def fetch_message(imap, uid)
           data = Array(imap.uid_fetch(uid, ['BODY.PEEK[]'])).find { |item| item.attr['BODY[]'].present? }
           raise ArgumentError, 'The message could not be downloaded.' unless data
 
           [build_message(data.attr['BODY[]'], uid), nil]
-        rescue Net::IMAP::ByeResponseError, Net::IMAP::ResponseParseError, IOError, SystemCallError,
-               OpenSSL::SSL::SSLError
+        rescue Net::IMAP::Error, IOError, SystemCallError, OpenSSL::SSL::SSLError
           raise
         rescue StandardError => e
           [nil, e]

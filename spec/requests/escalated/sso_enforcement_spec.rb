@@ -228,6 +228,10 @@ RSpec.describe 'SSO enforcement', type: :request do
       end
 
       it 'refuses an email that several users have' do
+        if ActiveRecord::Base.connection.adapter_name.match?(/mysql/i)
+          skip 'MySQL keeps emails that differ only in case unique'
+        end
+
         create(:user, email: 'alice@example.test')
         id = start
         post_acs(response_xml(sign(assertion(id)), id))

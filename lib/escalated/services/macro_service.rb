@@ -48,19 +48,20 @@ module Escalated
 
         private
 
-        # [type, value] pairs as written, except that an assignment waits for
-        # the last department change, so nobody is assigned the ticket in a
-        # department they were not checked against.
+        # [type, value] pairs as written, except that department changes come
+        # before the first assignment, so nobody is assigned the ticket in a
+        # department they were not checked against. An assignment sets a status,
+        # so it keeps its place among the status changes.
         def ordered_actions(macro)
           actions = (macro.actions || []).map do |action|
             action = action.with_indifferent_access if action.respond_to?(:with_indifferent_access)
             [action['type'].to_s, action['value']]
           end
-          moved = actions.rindex { |type, _| type == 'department' }
-          return actions unless moved
+          first = actions.index { |type, _| type == 'assign' }
+          return actions unless first
 
-          assignments, others = actions[0..moved].partition { |type, _| type == 'assign' }
-          others + assignments + actions[(moved + 1)..]
+          departments, others = actions[first..].partition { |type, _| type == 'department' }
+          actions[0...first] + departments + others
         end
 
         def authorize!(actions, ticket, actor)

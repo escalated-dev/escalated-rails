@@ -91,6 +91,57 @@ RSpec.describe Escalated::PollImapJob do
     expect(Escalated::InboundEmail.count).to eq(0)
   end
 
+  it 'tries a message the server would not hand over again on the next poll' do
+    refusal = Net::IMAP::NoResponseError.new(Struct.new(:data).new(Struct.new(:text).new('try later')))
+    mailbox.merge!(7 => refusal, 8 => mail(8))
+
+    described_class.new.perform
+    expect(seen).to eq([8])
+    expect(Escalated::InboundEmail.failed).to be_empty
+
+    mailbox[7] = mail(7)
+    described_class.new.perform
+    expect(seen).to eq([8, 7])
+  end
+
+  it 'opens one ticket for a message without a Message-ID that is offered twice' do
+    mailbox[7] = mail(7, id: nil)
+    allow(imap).to receive(:uid_store).and_raise(IOError, 'closed stream')
+    expect { described_class.new.perform }.to raise_error(IOError)
+
+    allow(imap).to receive(:uid_store) { |uid, *| seen << uid }
+    described_class.new.perform
+
+    expect(seen).to eq([7])
+    expect(Escalated::Ticket.count).to eq(1)
+  end
+
+  it 'stops taking messages when its hold on the mailbox runs out' do
+    mailbox.merge!(7 => mail(7), 8 => mail(8))
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    now = 0
+    adapter = Escalated::Mail::Adapters::ImapAdapter.new
+    allow(adapter).to receive(:monotonic_now) { now }
+    taken = []
+
+    adapter.poll do |message, _error, _id|
+      taken << message.subject
+      now += Escalated::Mail::Adapters::ImapAdapter::HOLD_FOR.to_i
+    end
+
+    expect(taken).to eq(['Question 7'])
+    # Still held: its time has not run out for the others.
+    expect(adapter.poll { taken << 'again' }).to eq(0)
+  end
+
+  it 'keeps the case of a recipient before the @' do
+    mailbox[7] = mail(7).sub('support@support.example.com', 'Support <reply+01HXYZ@Support.Example.com>')
+
+    Escalated::Mail::Adapters::ImapAdapter.new.poll do |message, _error, _id|
+      expect(message.to_email).to eq('reply+01HXYZ@support.example.com')
+    end
+  end
+
   it 'takes at most the limit, oldest first' do
     mailbox.merge!(9 => mail(9), 7 => mail(7), 8 => mail(8))
 

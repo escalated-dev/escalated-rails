@@ -51,9 +51,10 @@ module Escalated
           [name.presence, email.downcase]
         end
 
-        # The first address of a To header.
+        # The first address of a To header, its domain in lower case. The part
+        # before the @ keeps its case, as it may hold a case-sensitive user id.
         def parse_recipient(address_string)
-          AddressParser.first_email(address_string).downcase
+          AddressParser.first_email(address_string).sub(/@[^@]*\z/, &:downcase)
         end
 
         # The plain text body, HTML body and attached files of a raw RFC 822

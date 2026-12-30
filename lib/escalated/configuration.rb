@@ -255,7 +255,7 @@ module Escalated
 
       # SDK plugin bridge defaults
       @sdk_plugins_enabled    = false
-      @plugin_runtime_command = nil  # defaults to "node node_modules/@escalated-dev/plugin-runtime/dist/index.js"
+      @plugin_runtime_command = nil  # defaults to "node node_modules/@escalated-dev/plugin-runtime/build/bin/escalated-plugins.js"
       @plugin_runtime_cwd     = nil  # defaults to Rails.root
 
       # Email threading — domain for Message-IDs, secret for Reply-To HMAC.

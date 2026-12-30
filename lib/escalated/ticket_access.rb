@@ -7,6 +7,9 @@ module Escalated
   module TicketAccess
     class InvalidAccountFilter < ArgumentError; end
 
+    # The user a ticket was to be assigned to is not staff or cannot see it.
+    class InvalidAssignee < ArgumentError; end
+
     class Context < ActiveSupport::CurrentAttributes
       attribute :actor
     end
@@ -17,6 +20,7 @@ module Escalated
       included do
         prepend_around_action :with_ticket_access
         rescue_from TicketAccess::InvalidAccountFilter, with: :invalid_account_filter
+        rescue_from TicketAccess::InvalidAssignee, with: :invalid_assignee
       end
 
       private
@@ -25,6 +29,10 @@ module Escalated
       # send a page visit back with the errors (Escalated::ApplicationController).
       def invalid_account_filter(error)
         render json: { errors: { account: [error.message] } }, status: :unprocessable_content
+      end
+
+      def invalid_assignee(error)
+        render json: { message: error.message, errors: { agent_id: [error.message] } }, status: :unprocessable_content
       end
 
       def with_ticket_access(&)
@@ -183,10 +191,13 @@ module Escalated
     end
 
     def eligible_agent?(agent_id, ticket)
-      return true unless restrictions_enabled?
+      assignable?(Escalated.configuration.user_model.find_by(id: agent_id), ticket)
+    end
 
-      user = Escalated.configuration.user_model.find_by(id: agent_id)
-      user && allowed?(user, ticket)
+    # Tickets and chats go only to staff who can see the ticket.
+    def assignable?(user, ticket)
+      staff = %i[escalated_agent? escalated_admin?].any? { |gate| user.respond_to?(gate) && user.public_send(gate) }
+      staff && allowed?(user, ticket)
     end
 
     def serialize_account(ticket)

@@ -100,6 +100,50 @@ RSpec.describe 'Escalated newsletter HTTP layer', type: :request do
     end
   end
 
+  describe 'editing a newsletter' do
+    let(:newsletter) { create(:escalated_newsletter, status: 'draft', subject: 'Before') }
+
+    def edit(status: 'draft')
+      put "/support/admin/newsletters/#{newsletter.id}",
+          params: { subject: 'After', from_email: 'news@example.com', target_list_id: newsletter.target_list_id,
+                    status: status, body_markdown: 'Hello' }
+    end
+
+    %w[sending sent paused failed].each do |status|
+      it "refuses while it is #{status}" do
+        newsletter.update!(status: status)
+        sign_in_as(admin)
+
+        edit
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(newsletter.reload).to have_attributes(subject: 'Before', status: status)
+      end
+    end
+
+    it 'needs the send permission to change a scheduled one' do
+      role = create(:escalated_role)
+      role.permissions << create(:escalated_permission, slug: 'newsletters.manage')
+      role.users << admin
+      Escalated.configuration.access = { roles_permissions: true }
+      sign_in_as(admin)
+
+      edit
+      expect(newsletter.reload.subject).to eq('After')
+
+      newsletter.update!(status: 'scheduled', subject: 'Before', scheduled_at: 1.day.from_now)
+      edit
+      expect(response).to have_http_status(:forbidden)
+      expect(newsletter.reload).to have_attributes(subject: 'Before', status: 'scheduled')
+
+      role.permissions << create(:escalated_permission, slug: 'newsletters.send')
+      edit
+      expect(newsletter.reload).to have_attributes(subject: 'After', status: 'draft')
+    ensure
+      Escalated.configuration.access = {}
+    end
+  end
+
   describe 'admin list/template/settings routes' do
     before { sign_in_as(admin) }
 
@@ -142,12 +186,36 @@ RSpec.describe 'Escalated newsletter HTTP layer', type: :request do
       expect(delivery.reload.opened_at).to be_present
     end
 
-    it 'redirects valid clicks and rejects invalid destinations' do
-      encoded = Base64.urlsafe_encode64('https://example.com/path', padding: false)
+    def link_newsletter(url)
+      allow(Escalated.configuration).to receive(:newsletter_markdown_renderer).and_return(->(markdown) { markdown })
+      newsletter.update!(body_markdown: %(<a href="#{url}">Read</a>))
+    end
 
-      get "/escalated/n/c/#{delivery.tracking_token}", params: { u: encoded }
+    it 'follows a signed link from the mail, also after the newsletter is gone' do
+      link_newsletter('https://example.com/path')
+      href = Escalated::Newsletter::Renderer.new.render(delivery)[%r{href="https://app\.test(/escalated/n/c/[^"]+)"}, 1]
+      newsletter.destroy!
+
+      get href
       expect(response).to redirect_to('https://example.com/path')
 
+      get href.sub(/u=[^&]+/, "u=#{Base64.urlsafe_encode64('https://other.example', padding: false)}")
+      expect(response).to have_http_status(:bad_request)
+    end
+
+    it 'follows an unsigned link only to a link in that newsletter' do
+      link_newsletter('https://example.com/path')
+
+      [[delivery.tracking_token, 'https://example.com/path', :found],
+       [delivery.tracking_token, 'https://other.example/', :bad_request],
+       ['missing', 'https://example.com/path', :bad_request]].each do |token, target, status|
+        get "/escalated/n/c/#{token}", params: { u: Base64.urlsafe_encode64(target, padding: false) }
+        expect(response).to have_http_status(status), target
+      end
+      expect(delivery.reload.clicks_count).to eq(1)
+    end
+
+    it 'rejects invalid destinations' do
       get "/escalated/n/c/#{delivery.tracking_token}", params: { u: Base64.urlsafe_encode64('javascript:alert(1)') }
       expect(response).to have_http_status(:bad_request)
     end

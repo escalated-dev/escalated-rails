@@ -24,6 +24,8 @@ module SsoSpecFixtures
 end
 
 RSpec.describe 'SSO enforcement', type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
   let!(:alice) { create(:user, email: 'Alice@Example.test', name: 'Alice') }
   let(:signed_in) { [] }
 
@@ -187,8 +189,51 @@ RSpec.describe 'SSO enforcement', type: :request do
       it 'signs in the matched user with a correctly signed response for the pending request' do
         id = start
         post_acs(response_xml(sign(assertion(id)), id))
+        expect(signed_in).to eq([])
+        link = response.location
+        follow_redirect!
         expect(response).to redirect_to('/support/agent')
         expect(signed_in).to eq([alice.id])
+
+        get link
+        expect(refused?).to be(true)
+      end
+
+      it 'refuses to finish a sign-in in a browser that did not start it' do
+        id = start
+        cookies.to_hash.each_key { |name| cookies.delete(name) }
+        start
+        post_acs(response_xml(sign(assertion(id)), id))
+        expect(response.headers['Set-Cookie']).to be_blank
+
+        follow_redirect!
+        expect(refused?).to be(true)
+        expect(signed_in).to eq([])
+      end
+
+      it 'refuses a link that is forged or older than two minutes' do
+        get '/support/sso/complete', params: { token: 'forged' }
+        expect(refused?).to be(true)
+
+        id = start
+        post_acs(response_xml(sign(assertion(id)), id))
+        travel(3.minutes) { follow_redirect! }
+        expect(refused?).to be(true)
+        expect(signed_in).to eq([])
+      end
+
+      it 'keeps at most five open sign-ins in one browser' do
+        7.times { start }
+        expect(cookies.to_hash.count { |name, value| name.start_with?('escalated_sso_') && value.present? }).to eq(5)
+      end
+
+      it 'refuses an email that several users have' do
+        create(:user, email: 'alice@example.test')
+        id = start
+        post_acs(response_xml(sign(assertion(id)), id))
+        follow_redirect!
+        expect(refused?).to be(true)
+        expect(signed_in).to eq([])
       end
 
       it 'serves SP metadata naming the entity ID and SsoSpecFixtures::ACS URL' do
@@ -236,6 +281,7 @@ RSpec.describe 'SSO enforcement', type: :request do
         id = start
         xml = response_xml(sign(assertion(id)), id)
         post_acs(xml)
+        follow_redirect!
         expect(signed_in).to eq([alice.id])
         post_acs(xml)
         expect(refused?).to be(true)

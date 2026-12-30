@@ -10,7 +10,12 @@ module Escalated
   module AccessControl
     extend ActiveSupport::Concern
 
+    # A service refused an action the user's roles do not grant.
+    class PermissionDenied < StandardError; end
+
     included do
+      rescue_from(PermissionDenied) { |error| deny_permission!(error.message) }
+
       # :challenge (reachable before passing the challenge) or :enrolment
       # (reachable before enrolling while two-factor is required).
       class_attribute :escalated_two_factor_route, instance_writer: false, default: nil

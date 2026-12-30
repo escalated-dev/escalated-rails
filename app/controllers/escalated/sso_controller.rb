@@ -19,7 +19,7 @@ module Escalated
 
     def login
       case sso.provider
-      when 'saml' then redirect_to sso.saml_login_url(escalated), allow_other_host: true
+      when 'saml' then start_saml
       when 'jwt' then redirect_to sso.jwt_login_url(escalated), allow_other_host: true
       when 'oauth' then start_oauth
       else head :not_found
@@ -37,7 +37,26 @@ module Escalated
     def saml_acs
       return head(:not_found) unless sso.provider == 'saml'
 
-      sign_in_with { sso.validate_saml_response(escalated, params[:SAMLResponse].to_s) }
+      saml_response = params[:SAMLResponse].to_s
+      identity = sso.validate_saml_response(escalated, saml_response)
+      request_id = sso.saml_request_id(saml_response)
+      # Without a request ID the IdP started the sign-in, which passes
+      # validation only with allow_idp_initiated.
+      return sign_in_with { identity } if request_id.nil?
+
+      # This empty session must not replace the one that started the sign-in.
+      request.session_options[:skip] = true
+      token = Escalated::Support::SsoHandoff.seal(request_id, identity)
+      redirect_to escalated.sso_complete_path(token: token), status: :see_other
+    rescue Escalated::Services::SsoValidationError => e
+      refuse(e)
+    end
+
+    # The second half of a SAML sign-in, in the browser that started it.
+    def complete
+      return head(:not_found) unless sso.provider == 'saml'
+
+      sign_in_with { Escalated::Support::SsoHandoff.open(cookies, params[:token].to_s) }
     end
 
     def oauth_callback
@@ -76,6 +95,12 @@ module Escalated
       head :not_found unless Escalated::Support::AccessFeatures.sso?
     end
 
+    def start_saml
+      started = sso.saml_start(escalated)
+      Escalated::Support::SsoHandoff.start(cookies, started[:request_id], secure: request.ssl?)
+      redirect_to started[:url], allow_other_host: true
+    end
+
     def start_oauth
       started = sso.oauth_start(escalated)
       session[OAUTH_STATE] = started[:state]
@@ -104,8 +129,13 @@ module Escalated
     # sso[:sync_roles]. SSO never grants the host's admin or agent gate.
     def resolve_user(identity)
       model = Escalated.configuration.user_model
-      user = model.where('LOWER(email) = ?', identity[:email].downcase).first
-      user ||= create_user(model, identity)
+      matches = model.where('LOWER(email) = ?', identity[:email].downcase).limit(2).to_a
+      if matches.size > 1
+        raise Escalated::Services::SsoValidationError,
+              "SSO refused: several users have the email [#{identity[:email]}]."
+      end
+
+      user = matches.first || create_user(model, identity)
       sync_role(user, identity[:role])
       user
     end

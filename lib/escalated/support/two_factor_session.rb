@@ -16,6 +16,16 @@ module Escalated
         session.present? && user.present? && session[KEY] == user.id.to_s
       end
 
+      # Whether staff still have to pass the challenge or enrol before they
+      # may see staff data in this session, as enforce_two_factor! decides for
+      # pages.
+      def pending?(session, user)
+        return false unless Escalated::Support::AccessFeatures.two_factor?
+        return !passed?(session, user) if Escalated::Services::TwoFactorService.confirmed_for(user)
+
+        Escalated::Services::TwoFactorService.required?
+      end
+
       def mark_passed(session, user)
         session[KEY] = user.id.to_s
       end

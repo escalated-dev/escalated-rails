@@ -6,6 +6,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- A SAML sign-in finishes only in the browser that started it, through the
+  new page `sso/complete`. Sign-ins started at the identity provider work as
+  before where `allow_idp_initiated` is on.
+- SSO refuses an email that several users have, in different letter case.
+- Requesters receive only the public fields of live ticket and chat events:
+  no internal notes, staff ids or staff email addresses.
+- With two-factor on, staff join the live channels only after they have passed
+  it in their session.
+- API tokens can be given only to staff and, with roles and permissions on, not
+  to a user who has permissions the admin lacks.
+- Only draft and scheduled newsletters can be edited, and changing a scheduled
+  one needs the permission to send.
+- Newsletter click links are signed. Links in mail already sent still work when
+  their address occurs in that newsletter.
+- Purging a ticket for data retention also empties the stored copies of its
+  inbound mail.
+- Tickets and chats are assigned or transferred only to staff who can see the
+  ticket.
+- With roles and permissions on, applying a macro needs the permission of each
+  of its actions, such as `ticket.close` for one that closes the ticket. A
+  refused macro changes nothing.
+- CSV exports write text that a spreadsheet would read as a formula as text.
+- Inbound mail whose From header does not name exactly one address is not
+  attributed to a user.
+
+### Fixed
+
+- IMAP mail is marked read only after its outcome is saved, so mail is no
+  longer lost when handling it fails. A message that cannot be read is recorded
+  as failed and does not hold up the others.
+- A chat that two agents accept at the same moment goes to one of them. The
+  other gets a 422.
+- A macro assigns the ticket after its department changes.
+
+### Changed
+
+- `Escalated::PollImapJob` handles up to 50 messages a run, one run per
+  mailbox at a time.
+
 ## [0.7.20] - 2026-12-29
 
 ### Security

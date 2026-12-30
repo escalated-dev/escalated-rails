@@ -39,25 +39,26 @@ module Escalated
 
           # Try to auto-assign an agent
           agent_id = ChatRoutingService.find_available_agent(department_id: params[:department_id], ticket: ticket)
-          assign_agent(session, agent_id) if agent_id
+          assign_agent(session, agent_id, only_waiting: true) if agent_id
 
           Escalated::Broadcasting.chat_started(ticket, session)
 
           { ticket: ticket, session: session }
         end
 
-        def assign_agent(session, agent_id)
-          raise ArgumentError, 'Agent cannot access this ticket' unless TicketAccess.eligible_agent?(agent_id,
-                                                                                                     session.ticket)
-
-          session.update!(
-            agent_id: agent_id,
-            status: 'active',
-            started_at: Time.current
-          )
-
+        # With only_waiting, nil when the chat is no longer waiting: of two
+        # agents accepting together, one gets it.
+        def assign_agent(session, agent_id, only_waiting: false)
           ticket = session.ticket
-          ticket.update!(assigned_to: agent_id, status: :in_progress)
+          raise ArgumentError, 'Agent cannot access this ticket' unless TicketAccess.eligible_agent?(agent_id, ticket)
+
+          assigned = session.with_lock do
+            next false if only_waiting && !session.waiting?
+
+            session.update!(agent_id: agent_id, status: 'active', started_at: Time.current)
+            ticket.update!(assigned_to: agent_id, status: :in_progress)
+          end
+          return nil unless assigned
 
           Escalated::Broadcasting.chat_assigned(ticket, session, agent_id)
           announce(:chat_assigned, session, agent_id: agent_id.to_s)
@@ -119,7 +120,7 @@ module Escalated
 
           unless new_agent_id
             routed = ChatRoutingService.find_available_agent(department_id: department_id, ticket: ticket)
-            assign_agent(session, routed) if routed
+            assign_agent(session, routed, only_waiting: true) if routed
           end
 
           session

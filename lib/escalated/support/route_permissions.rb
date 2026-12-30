@@ -218,6 +218,18 @@ module Escalated
         required.uniq
       end
 
+      # The slugs a macro's action needs: those of its own route.
+      def for_macro_action(type, value)
+        case type.to_s
+        when 'status' then EDIT + closing(value)
+        when 'priority', 'tags', 'department' then EDIT
+        when 'assign' then %w[ticket.assign]
+        when 'reply' then %w[reply.create]
+        when 'note' then %w[reply.create_internal]
+        else []
+        end
+      end
+
       def closing(status)
         CLOSING_STATUSES.include?(status.to_s) ? %w[ticket.close] : []
       end

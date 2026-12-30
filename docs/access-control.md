@@ -178,6 +178,7 @@ Enrolments are kept.
 | `GET /support/sso/login` | Start sign-in with the configured provider (404 while it is `none`) |
 | `GET /support/sso/saml/metadata` | SP metadata; its URL is the default SP entity ID |
 | `POST /support/sso/saml/acs` | SAML assertion consumer (HTTP-POST binding) |
+| `GET /support/sso/complete` | Finish a SAML sign-in in the browser that started it |
 | `GET /support/sso/oauth/callback` | OAuth 2 / OIDC redirect URI |
 | `GET\|POST /support/sso/jwt/callback` | JWT hand-off (`jwt` parameter) |
 
@@ -192,7 +193,11 @@ chosen one. Every refusal answers a generic 403 and logs the reason.
   Destination and the bearer Recipient (the ACS URL) and the validity windows
   are checked; `InResponseTo` must name an AuthnRequest issued in the last 10
   minutes, stored in the database and consumed on use (unsolicited responses
-  only with `allow_idp_initiated`); the assertion ID is used once.
+  only with `allow_idp_initiated`); the assertion ID is used once. The user is
+  signed in only in the browser that opened `sso/login`: the ACS redirects to
+  `sso/complete` with the checked identity, encrypted and valid for two
+  minutes, and that page looks for the cookie `sso/login` set. IdP-initiated
+  responses answer no request, so they are not tied to a browser.
 - **OAuth 2 / OIDC** (`oauth2`): authorization code with a single-use `state`
   kept in the session and PKCE (`S256`); the code is exchanged server to server
   and the profile read from the userinfo URL. A missing or mismatched `state`,

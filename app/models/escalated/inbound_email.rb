@@ -19,7 +19,8 @@ module Escalated
       ignored: 'ignored'
     }
 
-    validates :from_email, presence: true
+    # '' when the message names no single sender.
+    validates :from_email, exclusion: { in: [nil], message: :blank }
     validates :to_email, presence: true
     validates :subject, presence: true
     validates :adapter, presence: true

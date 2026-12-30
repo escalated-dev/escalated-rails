@@ -142,10 +142,15 @@ module Escalated
         settings
       end
 
-      # The IdP sign-in URL for a new AuthnRequest. Its ID is stored
+      # The IdP sign-in URL for a new AuthnRequest.
+      def saml_login_url(urls)
+        saml_start(urls)[:url]
+      end
+
+      # A new AuthnRequest: the IdP sign-in URL and the ID. The ID is stored
       # server-side (the IdP's cross-site POST back carries no SameSite=Lax
       # session cookie) and must come back as InResponseTo within the TTL.
-      def saml_login_url(urls)
+      def saml_start(urls)
         config = get_config
         settings = saml_settings(urls, config)
         if settings.idp_sso_service_url.blank?
@@ -156,7 +161,13 @@ module Escalated
         request = OneLogin::RubySaml::Authrequest.new
         url = request.create(settings)
         Escalated::SsoMessageId.remember('saml_request', request.uuid, Time.now.to_i + SAML_REQUEST_TTL)
-        url
+        { url: url, request_id: request.uuid }
+      end
+
+      # The AuthnRequest a SAML response answers, or nil when the IdP started
+      # the sign-in.
+      def saml_request_id(saml_response)
+        in_response_to(Base64.decode64(saml_response.to_s))
       end
 
       def saml_metadata(urls)

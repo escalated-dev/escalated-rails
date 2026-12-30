@@ -2,14 +2,16 @@
 
 module Escalated
   class ChatChannel < ApplicationCable::Channel
+    include StaffChannel
+
     def subscribed
       ticket = Escalated::Ticket.find(params[:ticket_id])
 
-      if authorized_for_chat?(ticket)
+      if authorized_for_chat?(ticket) && !two_factor_pending?
         stream_from Escalated::Broadcasting.chat_channel(ticket), coder: ActiveSupport::JSON do |message|
           current_ticket = Escalated::Ticket.find_by(id: ticket.id)
           if current_ticket && authorized_for_chat?(current_ticket)
-            transmit(message)
+            relay(message)
           else
             stop_all_streams
           end
@@ -32,8 +34,7 @@ module Escalated
       return true unless current_user
 
       # Agents and admins can subscribe
-      return true if current_user.respond_to?(:escalated_agent?) && current_user.escalated_agent?
-      return true if current_user.respond_to?(:escalated_admin?) && current_user.escalated_admin?
+      return true if staff?
 
       # Requesters can subscribe to their own chat
       ticket.requester == current_user

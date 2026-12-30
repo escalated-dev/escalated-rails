@@ -57,4 +57,11 @@ RSpec.describe Escalated::Newsletter::Renderer do
     expect(html).not_to include('javascript:alert')
     expect(html).to include(unsubscribe)
   end
+
+  it 'gives previews and test mails direct links' do
+    newsletter.update!(body_markdown: '[Site](https://example.com)')
+    unsaved = build(:escalated_newsletter_delivery, newsletter: newsletter, contact: contact)
+
+    expect(renderer.render(unsaved)).to include('href="https://example.com"')
+  end
 end

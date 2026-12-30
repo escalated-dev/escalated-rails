@@ -57,6 +57,10 @@ poll_imap:
   schedule: every minute
 ```
 
+A run handles up to 50 messages, oldest first, and marks each one read after its outcome is saved. If a run stops halfway, the next one continues with what is still unread. A message that cannot be read is recorded as failed and marked read.
+
+Only one run at a time polls a mailbox. That lock is kept in `Rails.cache`, so use a cache store that all job processes share.
+
 ### Features
 
 - Thread detection via the signed Reply-To address when `email_inbound_secret` is set; without a secret, via our `In-Reply-To` / `References` Message-IDs and the subject reference

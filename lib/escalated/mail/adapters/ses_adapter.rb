@@ -231,17 +231,10 @@ module Escalated
           end
 
           headers = extract_headers(mail_data)
-          from_email = mail_data['source'] || headers['From']
-          from_name = nil
-
-          # Parse the From header for a display name
-          if headers['From'].present?
-            from_name, parsed_email = parse_email_address(headers['From'])
-            from_email = parsed_email if parsed_email.present?
-          end
+          from_name, from_email = extract_sender(mail_data)
 
           to_email = Array(mail_data['destination']).first || headers['To']
-          _, to_email = parse_email_address(to_email) if to_email.present?
+          to_email = parse_recipient(to_email) if to_email.present?
 
           # Extract body from content (if raw email is provided)
           body_text, body_html, attachments = extract_body(content)
@@ -260,6 +253,20 @@ module Escalated
             attachments: attachments,
             authentication: authentication(ses_message)
           )
+        end
+
+        # [name, email] from the From header as it was received, which is what
+        # the SES DMARC verdict covers. Several From headers name no sender; the
+        # envelope address is used only when there is none.
+        def extract_sender(mail_data)
+          received = Array(mail_data['headers']).filter_map do |header|
+            next unless header.is_a?(Hash) && header['name'].to_s.strip.casecmp?('From')
+
+            header['value'].to_s.presence
+          end
+          return [nil, mail_data['source']] if received.empty?
+
+          parse_email_address(received.join(', '))
         end
 
         # Sender authentication from the SES receipt verdicts

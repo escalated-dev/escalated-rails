@@ -58,4 +58,24 @@ RSpec.describe Escalated::Mail::Adapters::BaseAdapter, '#parse_email_address' do
 
     expect([message.from_email, message.from_name]).to eq(['bob@example.com', 'Bob Smith'])
   end
+
+  it 'names no sender when From lists several mailboxes' do
+    from = 'mallory@example.net, <bob@example.com>'
+    mailgun = Escalated::Mail::Adapters::MailgunAdapter.new.parse_request(
+      form_request('from' => from, 'sender' => 'mallory@example.net', 'recipient' => 'support@d.test')
+    )
+    postmark = Escalated::Mail::Adapters::PostmarkAdapter.new.parse_request(
+      json_request('From' => from, 'FromFull' => { 'Email' => 'bob@example.com', 'Name' => 'Bob' },
+                   'To' => 'support@d.test')
+    )
+    ses_message = { 'mail' => { 'source' => 'mallory@example.net', 'destination' => ['support@d.test'],
+                                'headers' => [{ 'name' => 'From', 'value' => 'mallory@example.net' },
+                                              { 'name' => 'From', 'value' => 'bob@example.com' }] } }
+    ses = Escalated::Mail::Adapters::SesAdapter.new.parse_request(
+      json_request('Type' => 'Notification', 'Message' => ses_message.to_json)
+    )
+
+    expect([mailgun, postmark, ses].map(&:from_email)).to eq(['', '', ''])
+    expect([mailgun, postmark, ses]).to all(be_valid)
+  end
 end

@@ -15,8 +15,7 @@ module Escalated
         def parse_request(request)
           params = request.params
 
-          from_email = extract_from_email(params)
-          from_name = extract_from_name(params)
+          from_name, from_email = extract_sender(params)
           to_email = extract_to_email(params)
           headers = extract_headers(params)
 
@@ -70,22 +69,20 @@ module Escalated
 
         private
 
-        def extract_from_email(params)
-          from_full = params['FromFull']
-          if from_full.is_a?(Hash)
-            from_full['Email']
-          else
-            safe_param(params, 'From')&.then { |f| parse_email_address(f).last }
-          end
-        end
+        # [name, email]. From is the whole header and FromFull one mailbox of
+        # it, so when both are given they must name the same one.
+        def extract_sender(params)
+          from_full = params['FromFull'].is_a?(Hash) ? params['FromFull'] : nil
+          name = from_full ? from_full['Name'].presence : safe_param(params, 'FromName')
+          listed = (safe_param(params, 'From') || (from_full && from_full['Email'])).to_s
+          return [name, nil] if listed.blank?
 
-        def extract_from_name(params)
-          from_full = params['FromFull']
-          if from_full.is_a?(Hash)
-            from_full['Name'].presence
-          else
-            safe_param(params, 'FromName')
+          sender_name, email = parse_email_address(listed)
+          if from_full && from_full['Email'].present? && parse_email_address(from_full['Email'].to_s).last != email
+            return [listed.first(255), '']
           end
+
+          [email.present? ? name || (sender_name unless from_full) : sender_name, email]
         end
 
         def extract_to_email(params)
@@ -93,7 +90,7 @@ module Escalated
           if to_full.is_a?(Array) && to_full.first.is_a?(Hash)
             to_full.first['Email']
           else
-            safe_param(params, 'To')&.then { |t| parse_email_address(t).last }
+            safe_param(params, 'To')&.then { |t| parse_recipient(t) }
           end
         end
 

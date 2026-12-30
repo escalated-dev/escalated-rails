@@ -30,6 +30,11 @@ RSpec.describe Escalated::ExportService do
     end
   end
 
+  it 'writes text that looks like a formula as text and leaves numbers alone' do
+    rows = [{ name: '=1+1', at: '@x', plus: '+1', minus: '-1', plain: 'a=b', change: -5 }]
+    expect(CSV.parse(service.send(:generate_csv, rows)).last).to eq(["'=1+1", "'@x", "'+1", "'-1", 'a=b', '-5'])
+  end
+
   describe '#export_json' do
     Escalated::ExportService::EXPORTABLE_REPORTS.each do |report_type|
       it "exports #{report_type} as JSON" do

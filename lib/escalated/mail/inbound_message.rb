@@ -92,8 +92,10 @@ module Escalated
         end
       end
 
+      # from_email is '' when the From header names no single sender. Such a
+      # message is still accepted, as a guest ticket with no email address.
       def valid?
-        from_email.present? && to_email.present? && subject.present?
+        !from_email.nil? && to_email.present? && subject.present?
       end
 
       def reply?

@@ -1,0 +1,140 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+require 'net/imap'
+
+# A message is marked read only once its outcome is recorded.
+RSpec.describe Escalated::PollImapJob do
+  let(:imap) { instance_double(Net::IMAP) }
+  let(:mailbox) { {} }
+  let(:seen) { [] }
+
+  before do
+    allow(Escalated.configuration).to receive_messages(
+      inbound_email_enabled: true, inbound_email_adapter: :imap, notification_channels: [], webhook_url: nil,
+      email_inbound_secret: nil, email_domain: 'support.example.com',
+      imap_host: 'imap.example.com', imap_port: 993, imap_encryption: :ssl,
+      imap_username: 'support', imap_password: 'secret', imap_mailbox: 'INBOX'
+    )
+    allow(Net::IMAP).to receive(:new).and_return(imap)
+    allow(imap).to receive_messages(login: nil, select: nil, logout: nil, disconnect: nil, responses: 17)
+    allow(imap).to receive(:uid_search) { mailbox.keys - seen }
+    allow(imap).to receive(:uid_fetch) do |uid, items|
+      seen << uid unless items == ['BODY.PEEK[]']
+      raw = mailbox.fetch(uid)
+      raise raw if raw.is_a?(Exception)
+
+      raw && [Struct.new(:attr).new({ 'BODY[]' => raw })]
+    end
+    allow(imap).to receive(:uid_store) { |uid, *| seen << uid }
+  end
+
+  def mail(number, from: 'Owner <owner@example.com>', id: "<m#{number}@mail.example.net>")
+    headers = ["From: #{from}", 'To: support@support.example.com', "Subject: Question #{number}"]
+    headers << "Message-ID: #{id}" if id
+    "#{headers.join("\r\n")}\r\n\r\nHello #{number}\r\n"
+  end
+
+  it 'marks each message read after its ticket exists' do
+    mailbox.merge!(7 => mail(7), 8 => mail(8))
+    tickets_at_mark = []
+    allow(imap).to receive(:uid_store) do |uid, *|
+      tickets_at_mark << Escalated::Ticket.count
+      seen << uid
+    end
+
+    expect(described_class.new.perform).to eq(total: 2, processed: 2, failed: 0)
+    expect(tickets_at_mark).to eq([1, 2])
+    expect(seen).to eq([7, 8])
+  end
+
+  it 'leaves the messages it did not get to unread when the run dies' do
+    mailbox.merge!(7 => mail(7), 8 => mail(8))
+    calls = 0
+    allow(Escalated::Services::InboundEmailService).to receive(:process).and_wrap_original do |original, *args, **opts|
+      raise Interrupt if (calls += 1) == 2
+
+      original.call(*args, **opts)
+    end
+
+    expect { described_class.new.perform }.to raise_error(Interrupt)
+    expect(seen).to eq([7])
+
+    described_class.new.perform
+    expect(seen).to eq([7, 8])
+    expect(Escalated::Ticket.pluck(:subject)).to contain_exactly('Question 7', 'Question 8')
+  end
+
+  it 'leaves a message unread while nothing can be recorded' do
+    mailbox[7] = mail(7)
+    allow(Escalated::InboundEmail).to receive(:create!).and_raise(ActiveRecord::ConnectionNotEstablished)
+
+    expect(described_class.new.perform).to include(processed: 0, failed: 1)
+    expect(seen).to be_empty
+  end
+
+  it 'records a message that cannot be read, marks it read and goes on' do
+    mailbox.merge!(6 => nil, 7 => "Subject: no sender\r\n\r\nx", 8 => mail(8))
+
+    expect(described_class.new.perform).to eq(total: 3, processed: 1, failed: 2)
+    expect(seen).to eq([6, 7, 8])
+    failed = Escalated::InboundEmail.failed.order(:id)
+    expect(failed.first.error_message).to start_with('IMAP UID 6, UIDVALIDITY 17: ')
+    expect(failed.second.subject).to eq('no sender')
+  end
+
+  it 'does not count a lost connection against the message' do
+    mailbox[7] = IOError.new('closed stream')
+
+    expect { described_class.new.perform }.to raise_error(IOError)
+    expect(seen).to be_empty
+    expect(Escalated::InboundEmail.count).to eq(0)
+  end
+
+  it 'takes at most the limit, oldest first' do
+    mailbox.merge!(9 => mail(9), 7 => mail(7), 8 => mail(8))
+
+    described_class.new.perform(limit: 2)
+
+    expect(seen).to eq([7, 8])
+    expect(imap).to have_received(:uid_fetch).twice
+  end
+
+  it 'takes over a record left pending by a run that died, once it is old' do
+    mailbox[7] = mail(7)
+    record = Escalated::InboundEmail.create!(message_id: '<m7@mail.example.net>', from_email: 'owner@example.com',
+                                             to_email: 'support@support.example.com', subject: 'Question 7',
+                                             adapter: 'imap')
+
+    described_class.new.perform
+    expect(seen).to be_empty
+
+    record.update_columns(updated_at: 11.minutes.ago)
+    described_class.new.perform
+    expect(record.reload).to be_processed
+    expect(seen).to eq([7])
+  end
+
+  it 'leaves the mailbox alone while another run polls it' do
+    mailbox[7] = mail(7, id: nil)
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    nested = nil
+    allow(imap).to receive(:login) { nested ||= described_class.new.perform }
+
+    expect(described_class.new.perform).to include(processed: 1)
+    expect(nested).to include(total: 0)
+    expect(Escalated::Ticket.count).to eq(1)
+  end
+
+  it 'opens a guest ticket with no email address when From names several mailboxes' do
+    Escalated::EscalatedSetting.set('guest_policy_mode', 'guest_user')
+    Escalated::EscalatedSetting.set('guest_policy_user_id', create(:user).id.to_s)
+    mailbox[7] = mail(7, from: 'a@example.com, <b@example.org>')
+
+    described_class.new.perform
+
+    ticket = Escalated::Ticket.sole
+    expect([ticket.guest_email, ticket.requester,
+            ticket.guest_name]).to eq([nil, nil, 'a@example.com, <b@example.org>'])
+  end
+end

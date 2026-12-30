@@ -268,4 +268,45 @@ RSpec.describe 'Roles & permissions enforcement', type: :request do
     named = Escalated::Support::RoutePermissions::MAP.flat_map(&:last).uniq
     expect(named - seeded).to eq([])
   end
+
+  describe 'who an API token may act as' do
+    let(:url) { '/support/admin/api_tokens' }
+
+    def token_for(owner, abilities = ['agent'])
+      Escalated::ApiToken.create_token(owner, 'Bot', abilities)[:token]
+    end
+
+    it 'gives tokens only to staff' do
+      sign_in_as(staff(:admin))
+
+      expect { post url, params: { user_id: create(:user).id, name: 'Bot' } }.not_to change(Escalated::ApiToken, :count)
+      expect do
+        post url, params: { user_id: staff(:admin).id, name: 'Bot' }
+      end.to change(Escalated::ApiToken, :count).by(1)
+    end
+
+    it 'refuses an owner with a permission the admin lacks' do
+      enforce!
+      sign_in_as(staff(:admin, %w[api_token.view api_token.manage ticket.view]))
+      stronger = staff(:admin, 'admin')
+
+      expect { post url, params: { user_id: stronger.id, name: 'Bot' } }.not_to change(Escalated::ApiToken, :count)
+      expect(flash[:alert]).to eq('This user has permissions you do not have.')
+
+      expect { post url, params: { user_id: staff(:agent, %w[ticket.view]).id, name: 'Bot' } }
+        .to change(Escalated::ApiToken, :count).by(1)
+    end
+
+    it 'refuses to add abilities to the token of a stronger owner, not to rename it' do
+      enforce!
+      sign_in_as(staff(:admin, %w[api_token.view api_token.manage]))
+      token = token_for(staff(:admin, 'admin'))
+
+      patch "#{url}/#{token.id}", params: { name: 'New', abilities: %w[agent admin] }
+      expect(token.reload).to have_attributes(name: 'Bot', abilities: ['agent'])
+
+      patch "#{url}/#{token.id}", params: { name: 'New', abilities: ['agent'] }
+      expect(token.reload.name).to eq('New')
+    end
+  end
 end

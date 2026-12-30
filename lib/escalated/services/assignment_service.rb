@@ -4,8 +4,17 @@ module Escalated
   module Services
     class AssignmentService
       class << self
+        # Raises TicketAccess::InvalidAssignee when the user may not be
+        # assigned the ticket.
         def assign(ticket, agent, actor:)
+          ensure_assignable!(ticket, agent)
           TicketService.assign(ticket, agent, actor: actor)
+        end
+
+        def ensure_assignable!(ticket, agent)
+          return if TicketAccess.assignable?(agent, ticket)
+
+          raise TicketAccess::InvalidAssignee, 'That user cannot be assigned this ticket.'
         end
 
         def unassign(ticket, actor:)
@@ -28,7 +37,7 @@ module Escalated
 
         def reassign(ticket, new_agent, actor:)
           old_agent_id = ticket.assigned_to
-          result = TicketService.assign(ticket, new_agent, actor: actor)
+          result = assign(ticket, new_agent, actor: actor)
 
           ActiveSupport::Notifications.instrument('escalated.ticket.reassigned', {
                                                     ticket: result,
@@ -41,6 +50,7 @@ module Escalated
 
         def bulk_assign(ticket_ids, agent, actor:)
           tickets = Escalated::Ticket.where(id: ticket_ids)
+          tickets.each { |ticket| ensure_assignable!(ticket, agent) }
           tickets.map do |ticket|
             TicketService.assign(ticket, agent, actor: actor)
           end
@@ -57,7 +67,7 @@ module Escalated
 
         def next_available_agent(department, ticket = nil)
           agents = department.agents.to_a
-          agents.select! { |agent| TicketAccess.allowed?(agent, ticket) } if ticket
+          agents.select! { |agent| TicketAccess.assignable?(agent, ticket) } if ticket
           return nil if agents.empty?
 
           # Prefer agents who are currently available for support work (chat

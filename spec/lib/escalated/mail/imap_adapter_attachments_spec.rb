@@ -18,7 +18,7 @@ RSpec.describe Escalated::Mail::Adapters::ImapAdapter do
     )
     allow(Net::IMAP).to receive(:new).and_return(imap)
     allow(imap).to receive_messages(login: nil, select: nil, logout: nil, disconnect: nil, uid_store: nil,
-                                    uid_search: [7])
+                                    uid_search: [7], responses: 1_700_000_000)
   end
 
   def raw_mail(files, subject: 'Question', html: false)
@@ -34,16 +34,8 @@ RSpec.describe Escalated::Mail::Adapters::ImapAdapter do
   end
 
   def stub_fetch(raw)
-    parsed = Mail.read_from_string(raw)
-    envelope = Net::IMAP::Envelope.new(
-      nil, parsed.subject,
-      [Net::IMAP::Address.new('Owner', nil, 'owner', 'example.com')], nil, nil,
-      [Net::IMAP::Address.new(nil, nil, 'support', domain)], nil, nil,
-      nil, parsed.message_id && "<#{parsed.message_id}>"
-    )
-    header, body = raw.split(/\r?\n\r?\n/, 2)
-    attrs = { 'ENVELOPE' => envelope, 'BODY[HEADER]' => "#{header}\r\n\r\n", 'BODY[TEXT]' => body, 'RFC822' => raw }
-    allow(imap).to receive(:uid_fetch).with(7, anything).and_return([Struct.new(:attr).new(attrs)])
+    allow(imap).to receive(:uid_fetch).with(7, ['BODY.PEEK[]'])
+                                      .and_return([Struct.new(:attr).new({ 'BODY[]' => raw })])
   end
 
   def fetched(raw)

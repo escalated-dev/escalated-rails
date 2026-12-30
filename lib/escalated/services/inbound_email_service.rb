@@ -15,6 +15,9 @@ module Escalated
         dll so dylib
       ].freeze
 
+      # How long a record may stay pending before a redelivery takes it over.
+      ABANDONED_AFTER = 10.minutes
+
       class << self
         # Process an inbound email message and create/reply to a ticket.
         #
@@ -37,14 +40,15 @@ module Escalated
           # answer 500 on every retry.
           if message.message_id.present?
             existing = Escalated::InboundEmail.find_by(message_id: message.message_id)
-            if existing
+            abandoned = existing && take_over_abandoned?(existing)
+            if existing && !abandoned
               Rails.logger.info("[Escalated::InboundEmailService] Duplicate message_id: #{message.message_id}")
               return existing
             end
           end
 
           # Create the inbound email record for tracking
-          inbound_email = create_inbound_record(message, adapter_name)
+          inbound_email = abandoned ? existing : create_inbound_record(message, adapter_name)
 
           # Check for duplicate by message_id
           if inbound_email.duplicate?
@@ -76,6 +80,25 @@ module Escalated
           end
 
           inbound_email
+        end
+
+        # Record a message that could not be read or saved, so a poller can
+        # count it as handled. Holds only what fits in any database; the message
+        # itself stays in the mailbox, where mailbox_id names it.
+        #
+        # @return [Escalated::InboundEmail]
+        def record_unreadable(adapter_name, error, message: nil, mailbox_id: nil)
+          text = ->(value, limit) { value.to_s.dup.force_encoding('UTF-8').scrub.delete("\u0000").first(limit) }
+
+          Escalated::InboundEmail.create!(
+            from_email: text.call(message&.from_email, 250),
+            to_email: text.call(message&.to_email, 250).presence || '(unknown)',
+            subject: text.call(message&.subject, 200).presence || '(unreadable message)',
+            adapter: adapter_name,
+            status: :failed,
+            error_message: text.call([mailbox_id, error.message].compact.join(': '), 1000),
+            processed_at: Time.current
+          )
         end
 
         # Reopen a resolved or closed ticket after an emailed reply, as
@@ -122,6 +145,16 @@ module Escalated
         end
 
         private
+
+        # Whether this call may process a message again whose record was left
+        # pending: its worker most likely died before it was done.
+        def take_over_abandoned?(record)
+          return false unless record.pending? && record.ticket_id.nil?
+
+          Escalated::InboundEmail.where(id: record.id, status: 'pending', ticket_id: nil)
+                                 .where(updated_at: ...ABANDONED_AFTER.ago)
+                                 .update_all(updated_at: Time.current) == 1
+        end
 
         # Create the inbound email tracking record.
         def create_inbound_record(message, adapter_name)
@@ -284,8 +317,8 @@ module Escalated
             guest_token = SecureRandom.hex(32)
 
             attrs = {
-              guest_name: message.from_name.presence || message.from_email,
-              guest_email: message.from_email,
+              guest_name: message.from_name.presence || message.from_email.presence,
+              guest_email: message.from_email.presence,
               guest_token: guest_token,
               subject: subject,
               description: description,
@@ -294,7 +327,9 @@ module Escalated
             }
 
             mode = Escalated::EscalatedSetting.get('guest_policy_mode').presence || 'unassigned'
-            if mode == 'guest_user'
+            # The shared account must not stand in for a sender nobody
+            # identified: it would then be sent that customer's mail.
+            if mode == 'guest_user' && message.from_email.present?
               guest_user_id = Escalated::EscalatedSetting.get('guest_policy_user_id')
               if guest_user_id.present?
                 attrs[:requester_type] = Escalated.configuration.user_class

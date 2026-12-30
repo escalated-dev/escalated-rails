@@ -2,8 +2,10 @@
 
 module Escalated
   class AgentChannel < ApplicationCable::Channel
+    include StaffChannel
+
     def subscribed
-      if authorized_agent?
+      if authorized_agent? && !two_factor_pending?
         [Escalated::Broadcasting.agent_channel,
          Escalated::Broadcasting.agent_channel(current_user.id)].each do |channel|
           stream_from channel, coder: ActiveSupport::JSON do |message|
@@ -25,8 +27,7 @@ module Escalated
       return false unless current_user
       return false if TicketAccess.restricted?(current_user)
 
-      (current_user.respond_to?(:escalated_agent?) && current_user.escalated_agent?) ||
-        (current_user.respond_to?(:escalated_admin?) && current_user.escalated_admin?)
+      staff?
     end
   end
 end

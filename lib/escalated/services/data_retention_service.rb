@@ -101,14 +101,19 @@ module Escalated
       end
 
       # The ticket's own associations are destroyed with it. Workflow logs and
-      # pending delayed actions reference it without a dependent rule, and an
-      # inbound email keeps its record of having arrived, so those are cleared
-      # first or the foreign keys would refuse the delete.
+      # pending delayed actions reference it without a dependent rule, so those
+      # are cleared first or the foreign keys would refuse the delete. Its
+      # inbound emails lose the customer's addresses, subject and text; the
+      # emptied rows stay with their Message-ID, so an old message delivered
+      # again does not become a new ticket.
       def destroy_ticket(ticket)
         Escalated::Ticket.transaction do
           Escalated::WorkflowLog.where(ticket_id: ticket.id).delete_all
           Escalated::DelayedAction.where(ticket_id: ticket.id).delete_all
-          Escalated::InboundEmail.where(ticket_id: ticket.id).update_all(ticket_id: nil)
+          Escalated::InboundEmail.where(ticket_id: ticket.id).update_all(
+            ticket_id: nil, reply_id: nil, from_email: '', from_name: nil, to_email: '', subject: '',
+            body_text: nil, body_html: nil, raw_headers: nil, error_message: nil
+          )
           ticket.destroy!
         end
       rescue ActiveRecord::ActiveRecordError => e

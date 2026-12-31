@@ -12,6 +12,9 @@ RSpec.describe 'Escalated::CloudWebhookController', type: :request do
   around do |example|
     Escalated.configuration.hosted_signing_secret = 'whsec_site'
     Rails.application.reload_routes!
+    # The first reload in a process leaves lazy routes marked as not loaded, so
+    # the first request would draw them again, without the secret an example removed.
+    Rails.application.try(:reload_routes_unless_loaded)
     example.run
   ensure
     Escalated.configuration.hosted_signing_secret = nil

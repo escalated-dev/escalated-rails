@@ -298,7 +298,8 @@ module Escalated
       #   enabled: set false only when the host already throttles upstream.
       #   cache_store: an ActiveSupport::Cache::Store for the counters; nil uses
       #     Rails.cache. Use a shared store (Redis, Memcache, Solid Cache) when
-      #     running several processes.
+      #     running several processes. While the store cannot count (a null
+      #     store, or a cache server that is down), each process counts for itself.
       # The client IP is request.remote_ip. Behind a proxy or load balancer,
       # set config.action_dispatch.trusted_proxies, or every guest shares the
       # proxy's address.

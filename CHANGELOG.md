@@ -20,6 +20,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - A ticket status sent as its number is applied like the name, with the closing
   or resolving date and mail. The ticket page answered 500 after changing it.
+- A newsletter is no longer sent to a contact who opts out, or whose address
+  bounces or complains, after sending has started. The delivery is marked
+  suppressed.
 - A status or priority that does not exist gets a validation error from the
   ticket pages, and a priority also from the staff API, instead of a 500.
 

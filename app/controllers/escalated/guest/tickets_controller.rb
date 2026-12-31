@@ -6,6 +6,7 @@ module Escalated
       include Escalated::Renderable
       include Escalated::GuestThrottling
       include Escalated::GuestProof
+      include Escalated::WidgetDepartments
 
       protect_from_forgery with: :exception
 
@@ -229,6 +230,13 @@ module Escalated
         if guest_ticket_params[:description].blank?
           errors[:description] =
             I18n.t('escalated.validation.description_required')
+        end
+        priority = guest_ticket_params[:priority]
+        if priority.present? && !Escalated::Ticket.priorities.key?(priority)
+          errors[:priority] = 'Select a valid priority.'
+        end
+        unless widget_department_valid?(guest_ticket_params[:department_id])
+          errors[:department_id] = 'The selected department is invalid.'
         end
         errors
       end

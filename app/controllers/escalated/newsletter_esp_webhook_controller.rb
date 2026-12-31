@@ -24,16 +24,17 @@ module Escalated
     end
 
     def mailgun
-      event = params.dig('event-data', 'event').to_s
-      token = token_from_message_id(params.dig('event-data', 'message', 'headers', 'message-id').to_s)
+      data = object(object(payload)['event-data'])
+      event = data['event'].to_s
+      token = token_from_message_id(object(object(data['message'])['headers'])['message-id'].to_s)
       case event
       when 'opened'
         tracker.record_open(token)
       when 'clicked'
-        tracker.record_click(token, params.dig('event-data', 'url').to_s)
+        tracker.record_click(token, data['url'].to_s)
       when 'failed'
-        type = params.dig('event-data', 'severity') == 'permanent' ? 'hard' : 'soft'
-        tracker.record_bounce(token, type, params.dig('event-data', 'delivery-status', 'description').to_s)
+        type = data['severity'] == 'permanent' ? 'hard' : 'soft'
+        tracker.record_bounce(token, type, object(data['delivery-status'])['description'].to_s)
       when 'complained'
         tracker.record_complaint(token)
       end
@@ -42,19 +43,20 @@ module Escalated
     end
 
     def ses
-      body = params[:Message]
-      body = JSON.parse(body) if body.is_a?(String)
-      body = body.to_unsafe_h if body.respond_to?(:to_unsafe_h)
-      body ||= {}
-      token = token_from_message_id(body.dig('mail', 'messageId').to_s)
+      envelope = object(payload)
+      body = envelope['Message']
+      body = parse_json(body) if body.is_a?(String)
+      body = envelope unless body.is_a?(Hash)
+      token = token_from_message_id(object(body['mail'])['messageId'].to_s)
       case body['eventType']
       when 'Open'
         tracker.record_open(token)
       when 'Click'
-        tracker.record_click(token, body.dig('click', 'link').to_s)
+        tracker.record_click(token, object(body['click'])['link'].to_s)
       when 'Bounce'
-        type = body.dig('bounce', 'bounceType') == 'Permanent' ? 'hard' : 'soft'
-        tracker.record_bounce(token, type, body.dig('bounce', 'bounceSubType'))
+        bounce = object(body['bounce'])
+        type = bounce['bounceType'] == 'Permanent' ? 'hard' : 'soft'
+        tracker.record_bounce(token, type, bounce['bounceSubType'].to_s)
       when 'Complaint'
         tracker.record_complaint(token)
       end
@@ -63,9 +65,8 @@ module Escalated
     end
 
     def sendgrid
-      events = request.request_parameters
-      events = JSON.parse(request.raw_post) if events.blank? && request.raw_post.present?
-      Array(events).each do |event|
+      events = payload.is_a?(Array) ? payload.grep(Hash) : []
+      events.each do |event|
         token = token_from_message_id((event['smtp-id'] || event['sg_message_id']).to_s)
         case event['event']
         when 'open'
@@ -73,9 +74,9 @@ module Escalated
         when 'click'
           tracker.record_click(token, event['url'].to_s)
         when 'bounce'
-          tracker.record_bounce(token, event['type'] == 'blocked' ? 'hard' : 'soft', event['reason'])
+          tracker.record_bounce(token, event['type'] == 'blocked' ? 'hard' : 'soft', event['reason'].to_s)
         when 'dropped'
-          tracker.record_bounce(token, 'hard', event['reason'])
+          tracker.record_bounce(token, 'hard', event['reason'].to_s)
         when 'spamreport'
           tracker.record_complaint(token)
         end
@@ -85,6 +86,22 @@ module Escalated
     end
 
     private
+
+    # The posted JSON whatever its content type (Amazon posts text/plain), or
+    # the fields of a form.
+    def payload
+      @payload ||= parse_json(request.raw_post) || request.request_parameters
+    end
+
+    def parse_json(text)
+      JSON.parse(text)
+    rescue JSON::ParserError, EncodingError
+      nil
+    end
+
+    def object(value)
+      value.is_a?(Hash) ? value : {}
+    end
 
     def tracker
       @tracker ||= Escalated::Newsletter::Tracker.new

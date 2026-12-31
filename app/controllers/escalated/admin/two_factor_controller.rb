@@ -13,7 +13,7 @@ module Escalated
 
       before_action :ensure_two_factor_enabled!
       before_action :require_staff!
-      before_action :throttle_verify!, only: :disable
+      before_action :throttle_verify!, only: %i[confirm disable]
 
       def show
         two_factor = Escalated::TwoFactor.find_by(user_id: escalated_current_user.id)

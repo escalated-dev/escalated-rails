@@ -116,7 +116,7 @@ With `ESCALATED_TWO_FACTOR=true` (and the `068` migration run):
   data), marks it for that user and returns to the page they asked for.
   Failure is a validation error on the field sent. Five attempts per user per
   minute (`config.two_factor[:cache_store]`, default `Rails.cache`), shared
-  with `disable`; then 429. While that store cannot count (a null store, or a
+  with `confirm` and `disable`; then 429. While that store cannot count (a null store, or a
   cache server that is down), each process counts for itself. Codes are read
   from the request body, not from the URL.
 - Eight single-use recovery codes are issued at setup; a code that signs

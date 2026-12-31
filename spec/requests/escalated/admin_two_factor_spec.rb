@@ -8,6 +8,8 @@ require 'rails_helper'
 # posts to the setup route and reads flash.two_factor_setup.qr_uri, then posts
 # { code } to the confirm route and reads flash.two_factor_confirmed.recovery_codes.
 RSpec.describe 'Admin two-factor enrolment', type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:admin) { create(:user, :admin, email: 'admin-two-factor@example.test') }
   let(:totp) { Escalated::Services::TwoFactorService.new }
 
@@ -87,5 +89,16 @@ RSpec.describe 'Admin two-factor enrolment', type: :request do
     post '/support/admin/settings/two_factor/confirm', params: { code: wrong }
 
     expect(two_factor.reload).not_to be_confirmed
+  end
+
+  it 'takes five attempts to confirm per minute' do
+    travel_to(Time.zone.local(2026, 11, 5, 10, 0, 0)) do
+      two_factor = start_enrolment
+      5.times { post '/support/admin/settings/two_factor/confirm', params: { code: 'abcdef' } }
+
+      post '/support/admin/settings/two_factor/confirm', params: { code: codes_accepted_now(two_factor.secret).first }
+      expect(response).to have_http_status(:too_many_requests)
+      expect(two_factor.reload).not_to be_confirmed
+    end
   end
 end

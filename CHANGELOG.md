@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- Confirming a two-factor setup counts towards the limit of five attempts per
+  user per minute.
+
 ### Fixed
 
 - A ticket status sent as its number is applied like the name, with the closing

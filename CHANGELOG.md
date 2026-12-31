@@ -23,6 +23,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A newsletter is no longer sent to a contact who opts out, or whose address
   bounces or complains, after sending has started. The delivery is marked
   suppressed.
+- Lists open on the first page, or with the default page size, when `page` or
+  `per_page` is zero, negative or not a number, instead of a 500. A page holds at
+  most 1000 rows.
 - The customer and guest ticket forms refuse a priority or department they do not
   offer with a validation error instead of a 500.
 - A status or priority that does not exist gets a validation error from the

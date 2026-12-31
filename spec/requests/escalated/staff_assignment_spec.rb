@@ -39,6 +39,63 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
     expect(ticket.reload.assigned_to).to be_nil
   end
 
+  describe 'stored rules' do
+    let(:agent) { create(:user, :agent) }
+    let!(:ticket) { create(:escalated_ticket, status: :open, priority: :low, assigned_to: nil) }
+
+    # Assigns the ticket and raises its priority through a rule of the given kind.
+    def assign_by(kind, user_id, **more)
+      case kind
+      when :escalation
+        rule = create(:escalated_escalation_rule, conditions: { 'status' => ['open'] }, actions: {
+          'change_priority' => 'urgent', 'assign_to_agent_id' => user_id
+        }.merge(more.stringify_keys))
+        Escalated::Services::EscalationService.execute_actions(ticket, rule)
+      when :automation
+        Escalated::Automation.create!(name: 'A', active: true, position: 0,
+                                      conditions: [{ 'field' => 'status', 'value' => 'open' }],
+                                      actions: [{ 'type' => 'assign', 'value' => user_id },
+                                                { 'type' => 'change_priority', 'value' => 'urgent' }])
+        Escalated::Services::AutomationRunner.new.run
+      when :workflow
+        workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
+                                               actions: [{ 'type' => 'assign_agent', 'value' => user_id },
+                                                         { 'type' => 'change_priority', 'value' => 'urgent' }])
+        Escalated::WorkflowEngine.new.process_event(workflow.trigger_event, ticket)
+      end
+      ticket.reload
+    end
+
+    %i[workflow automation escalation].each do |kind|
+      it "assigns only staff through a #{kind} rule" do
+        assign_by(kind, customer.id)
+        expect(ticket).to have_attributes(assigned_to: nil, priority: 'urgent')
+      end
+
+      it "assigns an agent through a #{kind} rule" do
+        expect(assign_by(kind, agent.id).assigned_to).to eq(agent.id)
+      end
+    end
+
+    %i[workflow automation].each do |kind|
+      it "still unassigns through a #{kind} rule without a value" do
+        ticket.update!(assigned_to: agent.id)
+        expect(assign_by(kind, nil).assigned_to).to be_nil
+      end
+    end
+
+    it 'checks the assignee of an escalation rule in the department it moves the ticket to' do
+      here, there = create_list(:escalated_department, 2)
+      here.agents << agent
+      ticket.update!(department: here)
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+
+      assign_by(:escalation, agent.id, assign_to_department_id: there.id)
+
+      expect(ticket).to have_attributes(department_id: there.id, assigned_to: nil)
+    end
+  end
+
   it 'refuses to transfer a chat to a customer' do
     session = create(:escalated_chat_session, :active, agent: admin)
     post "/support/admin/chat/#{session.id}/transfer", params: { agent_id: customer.id }, as: :json

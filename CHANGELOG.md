@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- Workflows, automations and escalation rules assign a ticket only to staff who
+  can see it. An action that names somebody else is skipped and logged, and the
+  other actions run.
 - The guest rate limit still applies while its cache store cannot count (a null
   store, or a cache server that is down): each process then counts for itself.
 - Confirming a two-factor setup counts towards the limit of five attempts per

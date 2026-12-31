@@ -3,6 +3,8 @@
 module Escalated
   module Admin
     class TicketsController < Escalated::ApplicationController
+      include Escalated::TicketFieldValues
+
       before_action :require_admin!
       before_action :set_ticket,
                     only: %i[show reply note assign status priority tags department apply_macro follow presence pin
@@ -117,21 +119,22 @@ module Escalated
       end
 
       def status
-        Services::TicketService.transition_status(
-          @ticket,
-          params[:status],
-          actor: escalated_current_user,
-          note: params[:note]
-        )
+        status = submitted_ticket_value(:status, admin_ticket_path(@ticket))
+        return unless status
+
+        Services::TicketService.transition_status(@ticket, status, actor: escalated_current_user, note: params[:note])
 
         redirect_to admin_ticket_path(@ticket),
-                    notice: I18n.t('escalated.ticket.status_updated', status: params[:status].humanize)
+                    notice: I18n.t('escalated.ticket.status_updated', status: status.humanize)
       end
 
       def priority
-        Services::TicketService.change_priority(@ticket, params[:priority], actor: escalated_current_user)
+        priority = submitted_ticket_value(:priority, admin_ticket_path(@ticket))
+        return unless priority
+
+        Services::TicketService.change_priority(@ticket, priority, actor: escalated_current_user)
         redirect_to admin_ticket_path(@ticket),
-                    notice: I18n.t('escalated.ticket.priority_updated', priority: params[:priority])
+                    notice: I18n.t('escalated.ticket.priority_updated', priority: priority)
       end
 
       def tags

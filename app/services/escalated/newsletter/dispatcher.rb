@@ -137,7 +137,8 @@ module Escalated
         threshold = Escalated.configuration.newsletter_auto_pause_threshold
         rate = Escalated.configuration.newsletter_auto_pause_bounce_rate
         Escalated::Newsletter.where(status: 'sending').find_each do |n|
-          terminal_statuses = %w[sent bounced complained failed suppressed]
+          # Not the suppressed: they were never mailed.
+          terminal_statuses = %w[sent bounced complained failed]
           first_terminal = Escalated::NewsletterDelivery
                            .where(newsletter_id: n.id, status: terminal_statuses)
                            .order(:id)

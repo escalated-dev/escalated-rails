@@ -33,6 +33,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   most 1000 rows.
 - The customer and guest ticket forms refuse a priority or department they do not
   offer with a validation error instead of a 500.
+- Suppressed deliveries no longer count as mailed when the bounce rate that
+  pauses a newsletter is worked out.
 - A status or priority that does not exist gets a validation error from the
   ticket pages, and a priority also from the staff API, instead of a 500.
 

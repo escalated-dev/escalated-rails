@@ -127,6 +127,18 @@ RSpec.describe Escalated::Newsletter::Dispatcher do
     expect(newsletter.deliveries.first.reload.status).to eq('pending')
   end
 
+  it 'leaves suppressed deliveries out of the bounce rate' do
+    allow(Escalated.configuration).to receive_messages(newsletter_auto_pause_threshold: 2,
+                                                       newsletter_auto_pause_bounce_rate: 0.5)
+    create_list(:escalated_newsletter_delivery, 2, newsletter: newsletter, status: 'suppressed')
+    create(:escalated_newsletter_delivery, newsletter: newsletter, status: 'bounced')
+    create(:escalated_newsletter_delivery, newsletter: newsletter, status: 'sent')
+
+    dispatcher.dispatch_batch
+
+    expect(newsletter.reload.status).to eq('paused')
+  end
+
   it 'auto-pauses a campaign when first terminal deliveries exceed the bounce threshold' do
     allow(Escalated.configuration).to receive_messages(newsletter_auto_pause_threshold: 4,
                                                        newsletter_auto_pause_bounce_rate: 0.05)

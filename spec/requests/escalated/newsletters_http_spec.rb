@@ -281,7 +281,9 @@ RSpec.describe 'Escalated newsletter HTTP layer', type: :request do
     it 'reads the events as each provider posts them' do
       by_provider = %w[sendgrid mailgun ses].index_with { create(:escalated_newsletter_delivery, status: 'sent') }
       id = by_provider.transform_values { |delivery| "n-#{delivery.newsletter_id}-#{delivery.tracking_token}@app.test" }
-      ses = { eventType: 'Bounce', mail: { messageId: id['ses'] }, bounce: { bounceType: 'Permanent' } }.to_json
+      mail = { messageId: '0100019a-provider-id-000000',
+               headers: [{ name: 'Subject', value: 'Hi' }, { name: 'Message-ID', value: "<#{id['ses']}>" }] }
+      ses = { eventType: 'Bounce', mail: mail, bounce: { bounceType: 'Permanent' } }.to_json
 
       post_event('sendgrid', [{ event: 'dropped', 'smtp-id': id['sendgrid'], reason: 'Bounced' }].to_json)
       post_event('mailgun', { 'event-data': { event: 'failed', severity: 'permanent',
@@ -293,6 +295,7 @@ RSpec.describe 'Escalated newsletter HTTP layer', type: :request do
 
     it 'ignores a body of another shape' do
       bodies = ['[]', '1', 'null', '[1]', '{"event-data": [1]}', '{"Message": "[1]", "mail": "x"}',
+                '{"Message": {"eventType": "Open", "mail": {"headers": {"name": "x"}, "commonHeaders": [1]}}}',
                 '{"Message": "not json", "eventType": "Bounce", "bounce": "x"}',
                 '{"event-data": {"event": "failed", "message": "x", "delivery-status": [1]}}']
 

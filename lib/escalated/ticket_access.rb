@@ -194,14 +194,20 @@ module Escalated
       assignable?(Escalated.configuration.user_model.find_by(id: agent_id), ticket)
     end
 
-    # The user a stored action (workflow, automation, escalation rule) assigns
-    # the ticket to. Raises InvalidAssignee when there is none or they may not
-    # be assigned it.
-    def assignable_user!(user_id, ticket)
-      user = Escalated.configuration.user_model.find_by(id: user_id)
-      return user if user && assignable?(user, ticket)
+    # Assigns the ticket for a stored action (workflow, automation, escalation
+    # rule) and returns the user. A blank id unassigns it. Raises
+    # InvalidAssignee when there is no such user or they may not be assigned
+    # the ticket as it is now: it may have moved since it was loaded.
+    def assign_stored!(ticket, user_id)
+      ticket.with_lock do
+        user = Escalated.configuration.user_model.find_by(id: user_id) if user_id.present?
+        if user_id.present? && !(user && assignable?(user, ticket))
+          raise InvalidAssignee, "User #{user_id} cannot be assigned this ticket."
+        end
 
-      raise InvalidAssignee, "User #{user_id} cannot be assigned this ticket."
+        ticket.update!(assigned_to: user&.id)
+        user
+      end
     end
 
     # Tickets and chats go only to staff who can see the ticket.

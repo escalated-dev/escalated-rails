@@ -285,7 +285,7 @@ RSpec.describe 'Escalated newsletter HTTP layer', type: :request do
                headers: [{ name: 'Subject', value: 'Hi' }, { name: 'Message-ID', value: "<#{id['ses']}>" }] }
       ses = { eventType: 'Bounce', mail: mail, bounce: { bounceType: 'Permanent' } }.to_json
 
-      post_event('sendgrid', [{ event: 'dropped', 'smtp-id': id['sendgrid'], reason: 'Bounced' }].to_json)
+      post_event('sendgrid', [{ event: 'dropped', 'smtp-id': id['sendgrid'], reason: 'Bounced Address' }].to_json)
       post_event('mailgun', { 'event-data': { event: 'failed', severity: 'permanent',
                                               message: { headers: { 'message-id': id['mailgun'] } } } }.to_json)
       post_event('ses', { Type: 'Notification', Message: ses }.to_json, 'text/plain; charset=UTF-8')
@@ -301,6 +301,20 @@ RSpec.describe 'Escalated newsletter HTTP layer', type: :request do
       post_event('sendgrid', events.to_json)
 
       expect([bounced, blocked].map { |delivery| delivery.reload.status }).to eq(%w[bounced sent])
+    end
+
+    it 'suppresses an address after a SendGrid drop only when the address is the reason' do
+      reasons = { 'Bounced Address' => 'bounced', 'Invalid' => 'bounced', 'Unsubscribed Address' => 'bounced',
+                  'Spam Reporting Address' => 'bounced', 'Invalid SMTPAPI header' => 'sent', 'Spam Content' => 'sent',
+                  'Recipient List over Package Quota' => 'sent' }
+      deliveries = reasons.transform_values { create(:escalated_newsletter_delivery, status: 'sent') }
+      events = deliveries.map do |reason, delivery|
+        { event: 'dropped', reason: reason,
+          'smtp-id': "<n-#{delivery.newsletter_id}-#{delivery.tracking_token}@app.test>" }
+      end
+      post_event('sendgrid', events.to_json)
+
+      expect(deliveries.transform_values { |delivery| delivery.reload.status }).to eq(reasons)
     end
 
     it 'ignores a body of another shape' do

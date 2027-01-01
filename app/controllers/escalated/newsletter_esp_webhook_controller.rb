@@ -4,6 +4,11 @@ module Escalated
   class NewsletterEspWebhookController < ActionController::API
     include Escalated::NewsletterAccess
 
+    # Why SendGrid drops a mail because of its address. The other reasons are
+    # about the message or the account: an invalid SMTPAPI header, spam
+    # content, a recipient list over the package quota.
+    SENDGRID_ADDRESS_DROPS = ['bounced address', 'invalid', 'unsubscribed address', 'spam reporting address'].freeze
+
     before_action :ensure_newsletters_enabled!
 
     def postmark
@@ -77,7 +82,9 @@ module Escalated
           # The other type, blocked, is a temporary refusal.
           tracker.record_bounce(token, event['type'] == 'bounce' ? 'hard' : 'soft', event['reason'].to_s)
         when 'dropped'
-          tracker.record_bounce(token, 'hard', event['reason'].to_s)
+          reason = event['reason'].to_s
+          permanent = SENDGRID_ADDRESS_DROPS.include?(reason.strip.downcase)
+          tracker.record_bounce(token, permanent ? 'hard' : 'soft', reason)
         when 'spamreport'
           tracker.record_complaint(token)
         end

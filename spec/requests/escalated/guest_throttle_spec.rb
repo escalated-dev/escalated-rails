@@ -159,6 +159,15 @@ RSpec.describe 'Guest endpoint rate limit', type: :request do
   end
 
   describe 'counter store' do
+    it 'keeps the count of this minute when the store starts to fail' do
+      store = ActiveSupport::Cache::MemoryStore.new
+      guest_rate_limit(replies_per_minute: 2, cache_store: store)
+      2.times { guest_reply('wrong-token') }
+      allow(store).to receive(:increment).and_raise(NotImplementedError)
+
+      expect(guest_reply('wrong-token')).to eq(429)
+    end
+
     it 'keeps the limit in this process while the store cannot count' do
       null = ActiveSupport::Cache::NullStore.new
       broken = ActiveSupport::Cache::MemoryStore.new

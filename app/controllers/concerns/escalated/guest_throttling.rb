@@ -25,8 +25,8 @@ module Escalated
       reply: :replies_per_minute,
       request: :requests_per_minute
     }.freeze
-    # Counts in this process for while the cache store cannot (a null store, or
-    # a cache server that is down).
+    # Counts in this process as well, for while the cache store cannot (a null
+    # store, or a cache server that is down).
     LOCAL_STORE = ActiveSupport::Cache::MemoryStore.new(size: 4.megabytes)
 
     private
@@ -56,7 +56,7 @@ module Escalated
       now = Time.current.to_f
       bucket = (now / GUEST_THROTTLE_WINDOW).floor
       key = "escalated:guest_throttle:#{scope}:#{request.remote_ip}:#{bucket}"
-      hits = guest_attempts(store, key) || guest_attempts(LOCAL_STORE, key)
+      hits = [LOCAL_STORE, store].filter_map { |counter| guest_attempts(counter, key) }.max
       return if hits <= limit
 
       retry_after = [(((bucket + 1) * GUEST_THROTTLE_WINDOW) - now).ceil, 1].max

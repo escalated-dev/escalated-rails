@@ -12,7 +12,8 @@ module Escalated
     def widget_department_valid?(department_id)
       return true if department_id.blank?
 
-      id = Integer(department_id.to_s, exception: false)
+      # In base 10, as the database column reads it: "010" is 10, not 8.
+      id = Integer(department_id.to_s, 10, exception: false)
       id.present? && Escalated::Department.active.exists?(id: id)
     end
 

@@ -97,6 +97,25 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       expect(ticket).to have_attributes(department_id: there.id, assigned_to: nil)
     end
 
+    it 'checks the assignee of a workflow in the department a later action moves the ticket to' do
+      here, there = create_list(:escalated_department, 2)
+      newcomer = create(:user, :agent)
+      here.agents << agent
+      there.agents << newcomer
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+
+      { agent => nil, newcomer => newcomer.id }.each do |user, assigned|
+        ticket.update!(department: here, assigned_to: nil)
+        workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
+                                               actions: [{ 'type' => 'assign_agent', 'value' => user.id },
+                                                         { 'type' => 'set_department', 'value' => there.id }])
+        Escalated::WorkflowEngine.new.process_event(workflow.trigger_event, ticket)
+        workflow.destroy!
+
+        expect(ticket.reload).to have_attributes(department_id: there.id, assigned_to: assigned)
+      end
+    end
+
     it 'checks the assignee of an escalation rule in the department it moves the ticket to' do
       here, there = create_list(:escalated_department, 2)
       here.agents << agent

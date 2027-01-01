@@ -84,6 +84,19 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       end
     end
 
+    it 'checks the assignee against the ticket as it is now' do
+      here, there = create_list(:escalated_department, 2)
+      here.agents << agent
+      ticket.update!(department: here)
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+      # Moved by somebody else after the rule loaded it.
+      Escalated::Ticket.where(id: ticket.id).update_all(department_id: there.id)
+
+      assign_by(:workflow, agent.id)
+
+      expect(ticket).to have_attributes(department_id: there.id, assigned_to: nil)
+    end
+
     it 'checks the assignee of an escalation rule in the department it moves the ticket to' do
       here, there = create_list(:escalated_department, 2)
       here.agents << agent

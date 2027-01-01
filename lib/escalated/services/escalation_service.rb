@@ -52,7 +52,7 @@ module Escalated
             if actions['assign_to_department_id']
               assign_department_action(ticket, actions['assign_to_department_id'], events)
             end
-            assign_agent_action(ticket, actions['assign_to_agent_id'], events) if actions['assign_to_agent_id']
+            assign_agent_action(ticket, actions['assign_to_agent_id'], events) if actions['assign_to_agent_id'].present?
             add_tags_action(ticket, actions['add_tags']) if actions['add_tags']
             add_note_action(ticket, actions['add_internal_note']) if actions['add_internal_note']
 
@@ -109,9 +109,8 @@ module Escalated
         end
 
         def assign_agent_action(ticket, agent_id, events = [])
-          agent = TicketAccess.assignable_user!(agent_id, ticket)
-          old_assignee = ticket.assigned_to
-          ticket.update!(assigned_to: agent.id)
+          agent = TicketAccess.assign_stored!(ticket, agent_id)
+          old_assignee = ticket.assigned_to_before_last_save
 
           ticket.activities.create!(
             action: 'ticket_assigned',

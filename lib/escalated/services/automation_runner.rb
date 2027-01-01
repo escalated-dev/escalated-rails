@@ -62,9 +62,7 @@ module Escalated
           begin
             case type
             when 'change_status' then ticket.update!(status: value)
-            when 'assign'
-              # No value unassigns the ticket.
-              ticket.update!(assigned_to: value.presence && TicketAccess.assignable_user!(value, ticket).id)
+            when 'assign' then TicketAccess.assign_stored!(ticket, value)
             when 'add_tag'
               tag = Escalated::Tag.find_by(name: value)
               ticket.tags << tag if tag && ticket.tags.exclude?(tag)

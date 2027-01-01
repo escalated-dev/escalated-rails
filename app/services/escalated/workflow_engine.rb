@@ -156,8 +156,7 @@ module Escalated
       when 'change_status'
         ticket.update!(status: value)
       when 'assign_agent'
-        # No value unassigns the ticket.
-        ticket.update!(assigned_to: value.presence && TicketAccess.assignable_user!(value, ticket).id)
+        TicketAccess.assign_stored!(ticket, value)
       when 'change_priority'
         ticket.update!(priority: value)
       when 'add_tag'

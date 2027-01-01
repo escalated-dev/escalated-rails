@@ -76,6 +76,17 @@ RSpec.describe 'Guest ticket intake', type: :request do
       end
     end
 
+    it 'reads a department id with a leading zero in base 10' do
+      # rubocop:disable-next RSpec/AnyInstance
+      allow_any_instance_of(Escalated::ApplicationController).to receive(:current_user).and_return(create(:user))
+      create(:escalated_department, id: 8)
+      create(:escalated_department, :inactive, id: 10)
+
+      post '/support/customer/tickets', params: { ticket: { subject: 'Help', description: 'x', department_id: '010' } }
+
+      expect(Escalated::Ticket.count).to eq(0)
+    end
+
     it 'is refused on the customer form' do
       # rubocop:disable-next RSpec/AnyInstance
       allow_any_instance_of(Escalated::ApplicationController).to receive(:current_user).and_return(create(:user))

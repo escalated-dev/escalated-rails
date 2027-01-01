@@ -26,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SendGrid and Amazon SES tracking events for newsletters are recorded: a list of
   SendGrid events answered 500, and SES events, which arrive as plain text, were
   ignored. Events of an unexpected shape are ignored instead of a 500.
+- A SendGrid bounce of type `bounce` suppresses the address, and a temporary
+  block (`blocked`) no longer does. They were the wrong way round.
 - Lists open on the first page, or with the default page size, when `page` or
   `per_page` is zero, negative or not a number, instead of a 500. A page holds at
   most 1000 rows.

@@ -74,7 +74,8 @@ module Escalated
         when 'click'
           tracker.record_click(token, event['url'].to_s)
         when 'bounce'
-          tracker.record_bounce(token, event['type'] == 'blocked' ? 'hard' : 'soft', event['reason'].to_s)
+          # The other type, blocked, is a temporary refusal.
+          tracker.record_bounce(token, event['type'] == 'bounce' ? 'hard' : 'soft', event['reason'].to_s)
         when 'dropped'
           tracker.record_bounce(token, 'hard', event['reason'].to_s)
         when 'spamreport'

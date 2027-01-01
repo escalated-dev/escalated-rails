@@ -293,6 +293,16 @@ RSpec.describe 'Escalated newsletter HTTP layer', type: :request do
       expect(by_provider.transform_values { |delivery| delivery.reload.status }.values).to all(eq('bounced'))
     end
 
+    it 'suppresses an address after a SendGrid bounce, not after a temporary block' do
+      bounced, blocked = create_list(:escalated_newsletter_delivery, 2, status: 'sent')
+      events = { 'bounce' => bounced, 'blocked' => blocked }.map do |type, delivery|
+        { event: 'bounce', type: type, 'smtp-id': "<n-#{delivery.newsletter_id}-#{delivery.tracking_token}@app.test>" }
+      end
+      post_event('sendgrid', events.to_json)
+
+      expect([bounced, blocked].map { |delivery| delivery.reload.status }).to eq(%w[bounced sent])
+    end
+
     it 'ignores a body of another shape' do
       bodies = ['[]', '1', 'null', '[1]', '{"event-data": [1]}', '{"Message": "[1]", "mail": "x"}',
                 '{"Message": {"eventType": "Open", "mail": {"headers": {"name": "x"}, "commonHeaders": [1]}}}',

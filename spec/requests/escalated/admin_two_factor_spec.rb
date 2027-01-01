@@ -17,10 +17,16 @@ RSpec.describe 'Admin two-factor enrolment', type: :request do
     allow(Escalated.configuration).to receive(:notification_channels).and_return([])
     # Enrolment exists while two-factor is switched on (ADR 2026-10-29).
     Escalated.configuration.access = { two_factor: true }
+    # Attempts counted in another example, for a user with the same id.
+    Escalated.configuration.two_factor = { cache_store: ActiveSupport::Cache::MemoryStore.new }
+    Escalated::ChecksTwoFactorCode::LOCAL_STORE.clear
     sign_in_as(admin)
   end
 
-  after { Escalated.configuration.access = {} }
+  after do
+    Escalated.configuration.access = {}
+    Escalated.configuration.two_factor = {}
+  end
 
   def sign_in_as(user)
     # rubocop:disable-next RSpec/AnyInstance
@@ -94,7 +100,10 @@ RSpec.describe 'Admin two-factor enrolment', type: :request do
   it 'takes five attempts to confirm per minute' do
     travel_to(Time.zone.local(2026, 11, 5, 10, 0, 0)) do
       two_factor = start_enrolment
-      5.times { post '/support/admin/settings/two_factor/confirm', params: { code: 'abcdef' } }
+      5.times do
+        post '/support/admin/settings/two_factor/confirm', params: { code: 'abcdef' }
+        expect(response).not_to have_http_status(:too_many_requests)
+      end
 
       post '/support/admin/settings/two_factor/confirm', params: { code: codes_accepted_now(two_factor.secret).first }
       expect(response).to have_http_status(:too_many_requests)

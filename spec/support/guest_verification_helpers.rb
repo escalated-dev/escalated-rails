@@ -22,4 +22,5 @@ end
 
 RSpec.configure do |config|
   config.include GuestVerificationHelpers, type: :request
+  config.before(type: :request) { Escalated::GuestThrottling::LOCAL_STORE.clear }
 end

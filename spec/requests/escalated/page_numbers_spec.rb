@@ -20,7 +20,13 @@ RSpec.describe 'List page numbers', type: :request do
       expect(response.body).to include(ticket.reference), query
     end
 
-    get "/support/customer/tickets?page=#{10**30}", headers: { 'X-Inertia' => 'true' }
-    expect(response).to have_http_status(:ok)
+    # Far past the end, and not another page than the one asked for.
+    [2_000_000, 10**30].each do |page|
+      get "/support/customer/tickets?per_page=1&page=#{page}", headers: { 'X-Inertia' => 'true' }
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include(ticket.reference)
+    end
+    get '/support/customer/tickets?per_page=1&page=2000000', headers: { 'X-Inertia' => 'true' }
+    expect(response.parsed_body.dig('props', 'tickets', 'current_page')).to eq(2_000_000)
   end
 end

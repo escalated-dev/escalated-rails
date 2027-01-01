@@ -198,10 +198,13 @@ module Escalated
     # rule) and returns the user. A blank id unassigns it. Raises
     # InvalidAssignee when there is no such user or they may not be assigned
     # the ticket as it is now: it may have moved since it was loaded.
-    def assign_stored!(ticket, user_id)
+    # `department_id` is the department the ticket is about to move to, if any.
+    def assign_stored!(ticket, user_id, department_id: nil)
       ticket.with_lock do
         user = Escalated.configuration.user_model.find_by(id: user_id) if user_id.present?
-        if user_id.present? && !(user && assignable?(user, ticket))
+        target = ticket.dup
+        target.department_id = department_id if department_id
+        if user_id.present? && !(user && assignable?(user, target))
           raise InvalidAssignee, "User #{user_id} cannot be assigned this ticket."
         end
 

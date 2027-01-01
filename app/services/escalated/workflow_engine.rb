@@ -141,14 +141,22 @@ module Escalated
 
     def execute_actions(workflow, ticket, _context)
       executed = []
+      department_id = destination_department_id(workflow.actions)
       workflow.actions.each do |action|
-        result = execute_single_action(action, ticket, workflow)
+        result = execute_single_action(action, ticket, workflow, department_id)
         executed << { type: action['type'], result: result }
       end
       executed
     end
 
-    def execute_single_action(action, ticket, workflow)
+    # Where the actions leave the ticket: the assignee has to see it there,
+    # whichever action comes first. Nil when they do not move it.
+    def destination_department_id(actions)
+      move = actions.reverse.find { |action| action['type'] == 'set_department' }
+      Escalated::Department.where(id: move['value'].to_i).pick(:id) if move
+    end
+
+    def execute_single_action(action, ticket, workflow, department_id = nil)
       action_type = action['type'].to_s
       value = action['value']
 
@@ -156,7 +164,7 @@ module Escalated
       when 'change_status'
         ticket.update!(status: value)
       when 'assign_agent'
-        TicketAccess.assign_stored!(ticket, value)
+        TicketAccess.assign_stored!(ticket, value, department_id: department_id)
       when 'change_priority'
         ticket.update!(priority: value)
       when 'add_tag'

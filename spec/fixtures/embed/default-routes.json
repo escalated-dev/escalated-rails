@@ -4748,7 +4748,8 @@
           "apply_middleware",
           "set_inertia_shared_data if:proc",
           "ensure_two_factor_enabled!",
-          "require_staff!"
+          "require_staff!",
+          "throttle_verify!"
         ]
       },
       {
@@ -4809,7 +4810,8 @@
           "apply_middleware",
           "set_inertia_shared_data if:proc",
           "ensure_two_factor_enabled!",
-          "require_staff!"
+          "require_staff!",
+          "throttle_verify!"
         ]
       },
       {

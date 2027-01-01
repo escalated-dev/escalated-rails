@@ -116,6 +116,36 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       end
     end
 
+    it 'checks the assignee of a workflow where the ticket is when the assignment runs' do
+      there, elsewhere = create_list(:escalated_department, 2)
+      there.agents << agent
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+      workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
+                                             actions: [{ 'type' => 'set_department', 'value' => there.id },
+                                                       { 'type' => 'send_webhook', 'value' => 'https://example.test' },
+                                                       { 'type' => 'assign_agent', 'value' => agent.id }])
+      engine = Escalated::WorkflowEngine.new
+      # Somebody moves the ticket while the webhook is being sent.
+      allow(engine).to receive(:send_webhook) do
+        Escalated::Ticket.where(id: ticket.id).update_all(department_id: elsewhere.id)
+      end
+
+      engine.process_event(workflow.trigger_event, ticket)
+
+      expect(ticket.reload).to have_attributes(department_id: elsewhere.id, assigned_to: nil)
+    end
+
+    it 'runs the other actions of a workflow whose department cannot be used' do
+      workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
+                                             actions: [{ 'type' => 'assign_agent', 'value' => agent.id },
+                                                       { 'type' => 'set_department', 'value' => true },
+                                                       { 'type' => 'change_priority', 'value' => 'urgent' }])
+
+      Escalated::WorkflowEngine.new.process_event(workflow.trigger_event, ticket)
+
+      expect(ticket.reload).to have_attributes(assigned_to: agent.id, priority: 'urgent')
+    end
+
     it 'checks the assignee of an escalation rule in the department it moves the ticket to' do
       here, there = create_list(:escalated_department, 2)
       here.agents << agent

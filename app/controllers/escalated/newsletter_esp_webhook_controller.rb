@@ -47,7 +47,7 @@ module Escalated
       body = envelope['Message']
       body = parse_json(body) if body.is_a?(String)
       body = envelope unless body.is_a?(Hash)
-      token = token_from_message_id(object(body['mail'])['messageId'].to_s)
+      token = ses_token(object(body['mail']))
       case body['eventType']
       when 'Open'
         tracker.record_open(token)
@@ -109,6 +109,14 @@ module Escalated
 
     def postmark_hard_bounce?(type)
       %w[HardBounce BadEmailAddress BlockedRecipient].include?(type)
+    end
+
+    # Amazon gives each mail a messageId of its own. The one it was sent with
+    # is among the original headers.
+    def ses_token(mail)
+      headers = Array(mail['headers']).grep(Hash).select { |header| header['name'].to_s.casecmp?('message-id') }
+      ids = headers.pluck('value') + [object(mail['commonHeaders'])['messageId'], mail['messageId']]
+      ids.map { |id| token_from_message_id(id.to_s) }.find(&:present?).to_s
     end
 
     def token_from_message_id(message_id)

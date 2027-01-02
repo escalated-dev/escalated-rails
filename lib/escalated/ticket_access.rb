@@ -197,11 +197,13 @@ module Escalated
     # Assigns the ticket for a stored action (workflow, automation, escalation
     # rule) and returns the user. A blank id unassigns it. Raises
     # InvalidAssignee when there is no such user or they may not be assigned
-    # the ticket as it is now: it may have moved since it was loaded.
-    def assign_stored!(ticket, user_id)
+    # the ticket as it is now: it may have moved since it was loaded. With a
+    # department_id they are checked against the ticket in that department, for
+    # a ticket about to move there.
+    def assign_stored!(ticket, user_id, department_id = nil)
       ticket.with_lock do
         user = Escalated.configuration.user_model.find_by(id: user_id) if user_id.present?
-        if user_id.present? && !(user && assignable?(user, ticket))
+        if user_id.present? && !(user && assignable?(user, ticket, department_id))
           raise InvalidAssignee, "User #{user_id} cannot be assigned this ticket."
         end
 
@@ -211,7 +213,8 @@ module Escalated
     end
 
     # Tickets and chats go only to staff who can see the ticket.
-    def assignable?(user, ticket)
+    def assignable?(user, ticket, department_id = nil)
+      ticket = ticket.dup.tap { |moved| moved.department_id = department_id } if department_id
       staff = %i[escalated_agent? escalated_admin?].any? { |gate| user.respond_to?(gate) && user.public_send(gate) }
       staff && allowed?(user, ticket)
     end

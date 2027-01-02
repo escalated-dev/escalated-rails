@@ -153,6 +153,41 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       expect(ticket.reload).to have_attributes(subject: 'Edited', assigned_to: agent.id)
     end
 
+    # Runs a workflow that assigns the ticket and moves it to a department that
+    # is deleted while the webhook between them is being sent.
+    def assign_and_lose_the_department(user, department, delayed:)
+      actions = [{ 'type' => 'assign_agent', 'value' => user.id },
+                 { 'type' => 'send_webhook', 'value' => 'https://example.test' },
+                 { 'type' => 'set_department', 'value' => department.id },
+                 { 'type' => 'change_priority', 'value' => 'urgent' }]
+      actions = [{ 'type' => 'delay', 'value' => 0, 'remaining_actions' => actions }] if delayed
+      workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
+                                             actions: actions)
+      engine = Escalated::WorkflowEngine.new
+      allow(engine).to receive(:send_webhook) { department.destroy! }
+      engine.process_event(workflow.trigger_event, ticket)
+      engine.process_delayed_actions
+      Escalated::WorkflowLog.last.actions_executed.pluck('result').tap { workflow.destroy! }
+    end
+
+    { 'an assignment' => false, 'a delayed assignment' => true }.each do |name, delayed|
+      it "takes back #{name} when the move it was checked against fails" do
+        allow(Escalated.configuration).to receive(:visibility).and_return('department')
+        here = create(:escalated_department)
+        both = create(:user, :agent)
+        here.agents << both
+
+        { agent => nil, both => both.id }.each do |user, assigned|
+          ticket.update!(department: here, assigned_to: nil, priority: :low)
+          there = create(:escalated_department).tap { |department| department.agents << user }
+          results = assign_and_lose_the_department(user, there, delayed: delayed)
+
+          expect(ticket.reload).to have_attributes(department_id: here.id, assigned_to: assigned, priority: 'urgent')
+          expect(results).to eq([assigned ? 'executed' : 'failed', 'executed', 'failed', 'executed']) unless delayed
+        end
+      end
+    end
+
     it 'checks a delayed assignment where a later delayed action moves the ticket' do
       here, there = create_list(:escalated_department, 2)
       newcomer = create(:user, :agent)

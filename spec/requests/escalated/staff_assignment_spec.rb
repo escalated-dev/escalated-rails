@@ -135,6 +135,17 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       expect(ticket.reload).to have_attributes(department_id: elsewhere.id, assigned_to: nil)
     end
 
+    it 'lists only the applied actions in the escalation activity' do
+      there = create(:escalated_department)
+      applied = [[customer.id, 987_654, 'vip'], [agent.id, there.id, ['vip']]].map do |user_id, department_id, tags|
+        assign_by(:escalation, user_id, assign_to_department_id: department_id, add_tags: tags)
+        ticket.activities.where(action: 'ticket_escalated').order(:id).last.details['actions_applied']
+      end
+
+      expect(applied).to eq([%w[change_priority],
+                             %w[change_priority assign_to_agent_id assign_to_department_id add_tags]])
+    end
+
     it 'previews the actions a workflow would refuse' do
       here, there = create_list(:escalated_department, 2)
       here.agents << agent

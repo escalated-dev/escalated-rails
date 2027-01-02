@@ -44,19 +44,25 @@ module Escalated
           return unless actions.is_a?(Hash)
 
           events = []
+          applied = actions.compact_blank.keys
 
           ActiveRecord::Base.transaction do
             change_priority_action(ticket, actions['change_priority'], events) if actions['change_priority']
             change_status_action(ticket, actions['change_status'], events) if actions['change_status']
             # The move first: the assignee has to see the ticket where it ends up.
-            if actions['assign_to_department_id']
-              assign_department_action(ticket, actions['assign_to_department_id'], events)
+            # These three tell whether they were applied.
+            if actions['assign_to_department_id'] &&
+               !assign_department_action(ticket, actions['assign_to_department_id'], events)
+              applied.delete('assign_to_department_id')
             end
-            assign_agent_action(ticket, actions['assign_to_agent_id'], events) if actions['assign_to_agent_id'].present?
-            add_tags_action(ticket, actions['add_tags']) if actions['add_tags']
+            if actions['assign_to_agent_id'].present? &&
+               !assign_agent_action(ticket, actions['assign_to_agent_id'], events)
+              applied.delete('assign_to_agent_id')
+            end
+            applied.delete('add_tags') if actions['add_tags'] && !add_tags_action(ticket, actions['add_tags'])
             add_note_action(ticket, actions['add_internal_note']) if actions['add_internal_note']
 
-            log_escalation(ticket, rule)
+            log_escalation(ticket, rule, applied)
           end
 
           # Announced once committed, through the dispatch TicketService uses, so
@@ -119,13 +125,15 @@ module Escalated
           )
 
           events << [:ticket_assigned, { ticket: ticket, agent: agent, actor: nil }]
+          true
         rescue TicketAccess::InvalidAssignee => e
           Rails.logger.warn("Escalated escalation rule did not assign ticket #{ticket.reference}: #{e.message}")
+          false
         end
 
         def assign_department_action(ticket, department_id, events = [])
           department = Escalated::Department.find_by(id: department_id)
-          return unless department
+          return false unless department
 
           previous = ticket.department
           old_department = ticket.department_id
@@ -139,10 +147,11 @@ module Escalated
 
           events << [:department_changed,
                      { ticket: ticket, department: department, old_department: previous, actor: nil }]
+          true
         end
 
         def add_tags_action(ticket, tag_names)
-          return unless tag_names.is_a?(Array)
+          return false unless tag_names.is_a?(Array)
 
           tag_names.each do |name|
             tag = Escalated::Tag.find_or_create_by!(name: name) do |t|
@@ -150,6 +159,7 @@ module Escalated
             end
             ticket.tags << tag unless ticket.tags.include?(tag)
           end
+          true
         end
 
         def add_note_action(ticket, note_body)
@@ -161,14 +171,14 @@ module Escalated
           )
         end
 
-        def log_escalation(ticket, rule)
+        def log_escalation(ticket, rule, applied)
           ticket.activities.create!(
             action: 'ticket_escalated',
             causer: nil,
             details: {
               rule_id: rule.id,
               rule_name: rule.name,
-              actions_applied: rule.actions.keys
+              actions_applied: applied
             }
           )
         end

@@ -112,6 +112,16 @@ RSpec.describe 'Guest ticket intake', type: :request do
       post '/support/customer/tickets', params: { ticket: form.merge(priority: '', department_id: '') }
       expect(Escalated::Ticket.count).to eq(1)
     end
+
+    it 'takes a blank department on the customer form as none' do
+      # rubocop:disable-next RSpec/AnyInstance
+      allow_any_instance_of(Escalated::ApplicationController).to receive(:current_user).and_return(create(:user))
+
+      post '/support/customer/tickets', params: { ticket: { subject: 'S', description: 'x', department_id: false } },
+                                        as: :json
+
+      expect(Escalated::Ticket.sole.department_id).to be_nil
+    end
   end
 
   describe 'POST /guest' do

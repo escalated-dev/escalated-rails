@@ -70,7 +70,7 @@ module Escalated
           subject: ticket_params[:subject],
           description: ticket_params[:description],
           priority: ticket_params[:priority].presence || Escalated.configuration.default_priority,
-          department_id: ticket_params[:department_id],
+          department_id: ticket_params[:department_id].presence,
           requester: escalated_current_user,
           metadata: {}
         )

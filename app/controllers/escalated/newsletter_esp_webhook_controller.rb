@@ -53,7 +53,8 @@ module Escalated
       body = parse_json(body) if body.is_a?(String)
       body = envelope unless body.is_a?(Hash)
       token = ses_token(object(body['mail']))
-      case body['eventType']
+      # Event publishing sends eventType, the feedback of an identity notificationType.
+      case body['eventType'] || body['notificationType']
       when 'Open'
         tracker.record_open(token)
       when 'Click'

@@ -5,6 +5,7 @@ module Escalated
     class TicketsController < Escalated::ApplicationController
       include Escalated::Agent::TicketCustomActions
       include Escalated::Agent::TicketWorkspace
+      include Escalated::TicketFieldValues
 
       before_action :require_agent!
       before_action :set_ticket,
@@ -145,23 +146,24 @@ module Escalated
       def status
         authorize @ticket, policy_class: Escalated::TicketPolicy
 
-        Services::TicketService.transition_status(
-          @ticket,
-          params[:status],
-          actor: escalated_current_user,
-          note: params[:note]
-        )
+        status = submitted_ticket_value(:status, agent_ticket_path(@ticket))
+        return unless status
+
+        Services::TicketService.transition_status(@ticket, status, actor: escalated_current_user, note: params[:note])
 
         redirect_to agent_ticket_path(@ticket),
-                    notice: I18n.t('escalated.ticket.status_updated', status: params[:status].humanize)
+                    notice: I18n.t('escalated.ticket.status_updated', status: status.humanize)
       end
 
       def priority
         authorize @ticket, policy_class: Escalated::TicketPolicy
 
-        Services::TicketService.change_priority(@ticket, params[:priority], actor: escalated_current_user)
+        priority = submitted_ticket_value(:priority, agent_ticket_path(@ticket))
+        return unless priority
+
+        Services::TicketService.change_priority(@ticket, priority, actor: escalated_current_user)
         redirect_to agent_ticket_path(@ticket),
-                    notice: I18n.t('escalated.ticket.priority_updated', priority: params[:priority])
+                    notice: I18n.t('escalated.ticket.priority_updated', priority: priority)
       end
 
       def tags

@@ -2,8 +2,8 @@
 
 module Escalated
   # Takes the `code` or `recovery_code` of a request: at the two-factor
-  # challenge, and when a user turns two-factor off. Both count towards one
-  # limit per user.
+  # challenge, and when a user confirms a setup or turns two-factor off. All
+  # count towards one limit per user.
   module ChecksTwoFactorCode
     extend ActiveSupport::Concern
 

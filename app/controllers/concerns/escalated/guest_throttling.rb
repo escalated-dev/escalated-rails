@@ -25,6 +25,9 @@ module Escalated
       reply: :replies_per_minute,
       request: :requests_per_minute
     }.freeze
+    # Counts in this process for while the cache store cannot (a null store, or
+    # a cache server that is down).
+    LOCAL_STORE = ActiveSupport::Cache::MemoryStore.new(size: 4.megabytes)
 
     private
 
@@ -53,7 +56,7 @@ module Escalated
       now = Time.current.to_f
       bucket = (now / GUEST_THROTTLE_WINDOW).floor
       key = "escalated:guest_throttle:#{scope}:#{request.remote_ip}:#{bucket}"
-      hits = store.increment(key, 1, expires_in: (GUEST_THROTTLE_WINDOW + 5).seconds).to_i
+      hits = guest_attempts(store, key) || guest_attempts(LOCAL_STORE, key)
       return if hits <= limit
 
       retry_after = [(((bucket + 1) * GUEST_THROTTLE_WINDOW) - now).ceil, 1].max
@@ -65,6 +68,14 @@ module Escalated
       else
         render plain: message, status: :too_many_requests
       end
+    end
+
+    # The requests so far including this one, or nil when the store cannot count.
+    def guest_attempts(store, key)
+      store.increment(key, 1, expires_in: (GUEST_THROTTLE_WINDOW + 5).seconds)
+    rescue StandardError, NotImplementedError => e
+      Rails.logger.warn("Escalated: the guest rate limit cache store cannot count requests: #{e.class}")
+      nil
     end
 
     # JSON endpoints (the widget) override this to always answer in JSON.

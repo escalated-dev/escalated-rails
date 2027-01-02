@@ -6,6 +6,7 @@ module Escalated
     include Escalated::Renderable
     include Escalated::TicketAccess::Controller
     include Escalated::AccessControl
+    include Escalated::PageNumbers
 
     protect_from_forgery with: :exception
 
@@ -335,8 +336,7 @@ module Escalated
     end
 
     def paginate(scope, per_page: 25)
-      page = (params[:page] || 1).to_i
-      per = (params[:per_page] || per_page).to_i
+      page, per = requested_page(per_page)
 
       total = scope.count
       records = scope.offset((page - 1) * per).limit(per)

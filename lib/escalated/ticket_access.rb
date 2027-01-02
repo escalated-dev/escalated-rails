@@ -200,16 +200,18 @@ module Escalated
     # the ticket as it is now: it may have moved since it was loaded.
     def assign_stored!(ticket, user_id)
       # Locking reloads the ticket, and refuses one with unsaved changes. They
-      # are saved with the assignment, and stay unsaved if it is refused.
+      # are checked and saved with the assignment, and stay unsaved if it is
+      # refused.
       unsaved = ticket.attributes.slice(*ticket.changed)
       ticket.restore_attributes
       ticket.with_lock do
+        ticket.assign_attributes(unsaved)
         user = Escalated.configuration.user_model.find_by(id: user_id) if user_id.present?
         if user_id.present? && !(user && assignable?(user, ticket))
           raise InvalidAssignee, "User #{user_id} cannot be assigned this ticket."
         end
 
-        ticket.update!(unsaved.merge('assigned_to' => user&.id))
+        ticket.update!(assigned_to: user&.id)
         user
       end
     rescue StandardError

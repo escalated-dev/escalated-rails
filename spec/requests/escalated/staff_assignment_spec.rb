@@ -175,6 +175,23 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       expect(ticket.reload.subject).to eq('Stored')
     end
 
+    it 'checks the assignee in the department of an unsaved move' do
+      here, there = create_list(:escalated_department, 2)
+      here.agents << agent
+      there.agents << (there_agent = create(:user, :agent))
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+      ticket.update!(department: here)
+      ticket.department_id = there.id
+
+      expect { Escalated::TicketAccess.assign_stored!(ticket, agent.id) }
+        .to raise_error(Escalated::TicketAccess::InvalidAssignee)
+      expect(ticket.changes).to eq('department_id' => [here.id, there.id])
+      expect(Escalated::Ticket.find(ticket.id)).to have_attributes(department_id: here.id, assigned_to: nil)
+
+      Escalated::TicketAccess.assign_stored!(ticket, there_agent.id)
+      expect(ticket.reload).to have_attributes(department_id: there.id, assigned_to: there_agent.id)
+    end
+
     it 'keeps the unsaved changes of the caller when a workflow action fails' do
       workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
                                              actions: [{ 'type' => 'set_department', 'value' => 987_654 },

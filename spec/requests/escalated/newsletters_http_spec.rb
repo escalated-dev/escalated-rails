@@ -272,5 +272,33 @@ RSpec.describe 'Escalated newsletter HTTP layer', type: :request do
       expect(response.parsed_body).to eq('ok' => true)
       expect(delivery.reload.status).to eq('bounced')
     end
+
+    def post_event(provider, body, type = 'application/json')
+      post "/escalated/webhooks/newsletter/#{provider}", params: body, headers: { 'CONTENT_TYPE' => type }
+      response.status
+    end
+
+    it 'reads the events as each provider posts them' do
+      by_provider = %w[sendgrid mailgun ses].index_with { create(:escalated_newsletter_delivery, status: 'sent') }
+      id = by_provider.transform_values { |delivery| "n-#{delivery.newsletter_id}-#{delivery.tracking_token}@app.test" }
+      ses = { eventType: 'Bounce', mail: { messageId: id['ses'] }, bounce: { bounceType: 'Permanent' } }.to_json
+
+      post_event('sendgrid', [{ event: 'dropped', 'smtp-id': id['sendgrid'], reason: 'Bounced' }].to_json)
+      post_event('mailgun', { 'event-data': { event: 'failed', severity: 'permanent',
+                                              message: { headers: { 'message-id': id['mailgun'] } } } }.to_json)
+      post_event('ses', { Type: 'Notification', Message: ses }.to_json, 'text/plain; charset=UTF-8')
+
+      expect(by_provider.transform_values { |delivery| delivery.reload.status }.values).to all(eq('bounced'))
+    end
+
+    it 'ignores a body of another shape' do
+      bodies = ['[]', '1', 'null', '[1]', '{"event-data": [1]}', '{"Message": "[1]", "mail": "x"}',
+                '{"Message": "not json", "eventType": "Bounce", "bounce": "x"}',
+                '{"event-data": {"event": "failed", "message": "x", "delivery-status": [1]}}']
+
+      %w[postmark sendgrid mailgun ses].product(bodies).each do |provider, body|
+        expect(post_event(provider, body)).to eq(200), "#{provider}: #{body}"
+      end
+    end
   end
 end

@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- Workflows, automations and escalation rules assign a ticket only to staff who
+  can see it. An action that names somebody else is skipped and logged, and the
+  other actions run.
+- The guest rate limit still applies while its cache store cannot count (a null
+  store, or a cache server that is down): each process then counts for itself.
+- Confirming a two-factor setup counts towards the limit of five attempts per
+  user per minute.
+
+### Fixed
+
+- A ticket status sent as its number is applied like the name, with the closing
+  or resolving date and mail. The ticket page answered 500 after changing it.
+- A newsletter is no longer sent to a contact who opts out, or whose address
+  bounces or complains, after sending has started. The delivery is marked
+  suppressed.
+- SendGrid and Amazon SES tracking events for newsletters are recorded: a list of
+  SendGrid events answered 500, and SES events, which arrive as plain text, were
+  ignored. Events of an unexpected shape are ignored instead of a 500.
+- Lists open on the first page, or with the default page size, when `page` or
+  `per_page` is zero, negative or not a number, instead of a 500. A page holds at
+  most 1000 rows.
+- The customer and guest ticket forms refuse a priority or department they do not
+  offer with a validation error instead of a 500.
+- A status or priority that does not exist gets a validation error from the
+  ticket pages, and a priority also from the staff API, instead of a 500.
+
 ## [0.7.21] - 2026-12-30
 
 ### Security

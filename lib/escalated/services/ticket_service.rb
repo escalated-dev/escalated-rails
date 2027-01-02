@@ -45,6 +45,8 @@ module Escalated
 
         def transition_status(ticket, new_status, actor:, note: nil)
           old_status = ticket.status
+          # The enum also takes its numbers; mail, events and dates go by the name.
+          new_status = Escalated::Ticket.statuses.key(new_status) || new_status
           result = driver.transition_status(ticket, new_status, actor: actor, note: note)
 
           if Escalated.configuration.notification_channels.include?(:email)

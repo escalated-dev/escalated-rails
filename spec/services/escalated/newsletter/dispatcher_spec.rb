@@ -33,6 +33,18 @@ RSpec.describe Escalated::Newsletter::Dispatcher do
     expect(ActionMailer::Base.deliveries.size).to eq(2)
   end
 
+  it 'skips a contact who opted out or whose address bounced after planning' do
+    opted_out, bounced, sent = create_list(:escalated_newsletter_delivery, 3, newsletter: newsletter, status: 'pending')
+    opted_out.contact.update!(marketing_opt_out_at: Time.current)
+    Escalated::Newsletter::BounceSuppressionStore.new.mark_bounced(bounced.email_at_send)
+
+    dispatcher.dispatch_batch
+
+    expect(ActionMailer::Base.deliveries.flat_map(&:to)).to eq([sent.email_at_send])
+    expect([opted_out, bounced, sent].map { |delivery| delivery.reload.status }).to eq(%w[suppressed suppressed sent])
+    expect(newsletter.reload.status).to eq('sent')
+  end
+
   it 'sends nothing of a paused newsletter' do
     paused = create(:escalated_newsletter, status: 'paused')
     waiting = create(:escalated_newsletter_delivery, newsletter: paused, status: 'pending')

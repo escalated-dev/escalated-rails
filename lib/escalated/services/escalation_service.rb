@@ -48,10 +48,11 @@ module Escalated
           ActiveRecord::Base.transaction do
             change_priority_action(ticket, actions['change_priority'], events) if actions['change_priority']
             change_status_action(ticket, actions['change_status'], events) if actions['change_status']
-            assign_agent_action(ticket, actions['assign_to_agent_id'], events) if actions['assign_to_agent_id']
+            # The move first: the assignee has to see the ticket where it ends up.
             if actions['assign_to_department_id']
               assign_department_action(ticket, actions['assign_to_department_id'], events)
             end
+            assign_agent_action(ticket, actions['assign_to_agent_id'], events) if actions['assign_to_agent_id']
             add_tags_action(ticket, actions['add_tags']) if actions['add_tags']
             add_note_action(ticket, actions['add_internal_note']) if actions['add_internal_note']
 
@@ -108,9 +109,7 @@ module Escalated
         end
 
         def assign_agent_action(ticket, agent_id, events = [])
-          agent = Escalated.configuration.user_model.find_by(id: agent_id)
-          return unless agent
-
+          agent = TicketAccess.assignable_user!(agent_id, ticket)
           old_assignee = ticket.assigned_to
           ticket.update!(assigned_to: agent.id)
 
@@ -121,6 +120,8 @@ module Escalated
           )
 
           events << [:ticket_assigned, { ticket: ticket, agent: agent, actor: nil }]
+        rescue TicketAccess::InvalidAssignee => e
+          Rails.logger.warn("Escalated escalation rule did not assign ticket #{ticket.reference}: #{e.message}")
         end
 
         def assign_department_action(ticket, department_id, events = [])

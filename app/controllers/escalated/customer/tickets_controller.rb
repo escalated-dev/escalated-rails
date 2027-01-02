@@ -3,6 +3,8 @@
 module Escalated
   module Customer
     class TicketsController < Escalated::ApplicationController
+      include Escalated::WidgetDepartments
+
       before_action :set_ticket, only: %i[show reply close reopen]
       # The customer is on the site (agent pages show them online; ADR
       # 2026-11-05-agent-panel-data). Staff browsing the portal are skipped.
@@ -58,10 +60,16 @@ module Escalated
       end
 
       def store
+        errors = invalid_ticket_choices
+        if errors.any?
+          return redirect_back_or_to(new_customer_tickets_path, alert: errors.values.join(' '),
+                                                                inertia: { errors: errors })
+        end
+
         ticket = Services::TicketService.create(
           subject: ticket_params[:subject],
           description: ticket_params[:description],
-          priority: ticket_params[:priority] || Escalated.configuration.default_priority,
+          priority: ticket_params[:priority].presence || Escalated.configuration.default_priority,
           department_id: ticket_params[:department_id],
           requester: escalated_current_user,
           metadata: {}
@@ -126,6 +134,19 @@ module Escalated
         @ticket = Escalated::Ticket.find_by!(reference: params[:id])
       rescue ActiveRecord::RecordNotFound
         @ticket = Escalated::Ticket.find(params[:id])
+      end
+
+      # A priority or department the form does not offer.
+      def invalid_ticket_choices
+        errors = {}
+        priority = ticket_params[:priority]
+        if priority.present? && !Escalated::Ticket.priorities.key?(priority)
+          errors[:priority] = 'Select a valid priority.'
+        end
+        unless widget_department_valid?(ticket_params[:department_id])
+          errors[:department_id] = 'The selected department is invalid.'
+        end
+        errors
       end
 
       def ticket_params

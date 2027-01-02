@@ -115,11 +115,12 @@ module Escalated
 
         # PATCH /api/v1/tickets/:reference/priority
         def priority
-          params.require(:priority)
+          priority = Escalated::Ticket.type_for_attribute(:priority).cast(params.require(:priority))
+          return invalid_field(:priority, 'Select a valid priority.') unless Escalated::Ticket.priorities.key?(priority)
 
-          Services::TicketService.change_priority(@ticket, params[:priority], actor: current_user)
+          Services::TicketService.change_priority(@ticket, priority, actor: current_user)
 
-          render json: { message: 'Priority updated.', priority: params[:priority] }
+          render json: { message: 'Priority updated.', priority: priority }
         end
 
         # POST /api/v1/tickets/:reference/assign

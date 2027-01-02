@@ -62,6 +62,36 @@ RSpec.describe 'Guest ticket intake', type: :request do
     end
   end
 
+  describe 'a priority or department the form does not offer' do
+    let(:unusable) do
+      [{ priority: 'bogus' }, { department_id: '987654' }, { department_id: 'x' },
+       { department_id: create(:escalated_department, :inactive).id.to_s }]
+    end
+
+    it 'is refused on the guest form' do
+      unusable.each do |field|
+        post '/support/guest', params: { guest_name: 'Sam', guest_email: 'sam@example.com', subject: 'Help',
+                                         description: 'Broken.' }.merge(field), headers: { 'X-Inertia' => 'true' }
+        expect(response.parsed_body['props']['errors']).to have_key(field.keys.first.to_s)
+      end
+    end
+
+    it 'is refused on the customer form' do
+      # rubocop:disable-next RSpec/AnyInstance
+      allow_any_instance_of(Escalated::ApplicationController).to receive(:current_user).and_return(create(:user))
+      form = { subject: 'Help', description: 'Broken.' }
+
+      unusable.each do |field|
+        post '/support/customer/tickets', params: { ticket: form.merge(field) }
+        expect(response).to redirect_to('/support/customer/tickets/new')
+      end
+      expect(Escalated::Ticket.count).to eq(0)
+
+      post '/support/customer/tickets', params: { ticket: form.merge(priority: '', department_id: '') }
+      expect(Escalated::Ticket.count).to eq(1)
+    end
+  end
+
   describe 'POST /guest' do
     it 'emits ticket_created and attaches the SLA policy' do
       allow(Escalated.configuration).to receive(:sla_enabled?).and_return(true)

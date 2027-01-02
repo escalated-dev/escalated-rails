@@ -6,8 +6,9 @@ module Escalated
     # applies retry/backoff, finalizes completed newsletters, and auto-pauses
     # campaigns whose bounce rate exceeds the configured threshold.
     class Dispatcher
-      def initialize(renderer: Renderer.new)
+      def initialize(renderer: Renderer.new, bounces: BounceSuppressionStore.new)
         @renderer = renderer
+        @bounces = bounces
       end
 
       def dispatch_batch
@@ -58,6 +59,8 @@ module Escalated
         delivery_full = Escalated::NewsletterDelivery
                         .includes(:contact, newsletter: :template)
                         .find(delivery.id)
+        return suppress(delivery) unless mailable?(delivery_full)
+
         html = @renderer.render(delivery_full)
 
         host = URI.parse(Escalated.configuration.app_url || 'http://localhost').host || 'localhost'
@@ -92,6 +95,15 @@ module Escalated
           delivery.update!(status: 'pending', attempt_count: attempts, claimed_at: nil,
                            next_attempt_at: backoff_for(attempts).from_now)
         end
+      end
+
+      # Who may be mailed can have changed since the newsletter was planned.
+      def mailable?(delivery)
+        delivery.contact.marketing_opt_out_at.nil? && !@bounces.bounced?(delivery.email_at_send)
+      end
+
+      def suppress(delivery)
+        delivery.update!(status: 'suppressed', claimed_at: nil)
       end
 
       def mailer

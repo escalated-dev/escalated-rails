@@ -8,6 +8,7 @@ module Escalated
         include Escalated::ApiRateLimiting
         include Escalated::TicketAccess::Controller
         include Escalated::AccessControl
+        include Escalated::PageNumbers
 
         before_action :check_api_enabled!
         before_action :authenticate_api_token!
@@ -47,8 +48,7 @@ module Escalated
         end
 
         def paginate(scope, per_page: 15)
-          page = (params[:page] || 1).to_i
-          per = (params[:per_page] || per_page).to_i
+          page, per = requested_page(per_page)
 
           total = scope.count
           records = scope.offset((page - 1) * per).limit(per)

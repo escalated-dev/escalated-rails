@@ -201,6 +201,8 @@ module Escalated
     # department_id they are checked against the ticket in that department, for
     # a ticket about to move there.
     def assign_stored!(ticket, user_id, department_id = nil)
+      # Locking reloads the ticket, and refuses one with unsaved changes.
+      ticket.save! if ticket.changed?
       ticket.with_lock do
         user = Escalated.configuration.user_model.find_by(id: user_id) if user_id.present?
         if user_id.present? && !(user && assignable?(user, ticket, department_id))

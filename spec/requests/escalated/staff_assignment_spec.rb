@@ -135,6 +135,28 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       expect(ticket.reload).to have_attributes(department_id: elsewhere.id, assigned_to: nil)
     end
 
+    it 'checks a delayed assignment where a later delayed action moves the ticket' do
+      here, there = create_list(:escalated_department, 2)
+      newcomer = create(:user, :agent)
+      here.agents << agent
+      there.agents << newcomer
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+
+      { agent => nil, newcomer => newcomer.id }.each do |user, assigned|
+        ticket.update!(department: here, assigned_to: nil)
+        remaining = [{ 'type' => 'assign_agent', 'value' => user.id },
+                     { 'type' => 'set_department', 'value' => there.id }]
+        workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
+                                               actions: [{ 'type' => 'delay', 'value' => 0,
+                                                           'remaining_actions' => remaining }])
+        Escalated::WorkflowEngine.new.process_event(workflow.trigger_event, ticket)
+        workflow.update!(trigger_event: 'ticket.closed')
+        Escalated::WorkflowEngine.new.process_delayed_actions
+
+        expect(ticket.reload).to have_attributes(department_id: there.id, assigned_to: assigned)
+      end
+    end
+
     it 'lists only the applied actions in the escalation activity' do
       there = create(:escalated_department)
       applied = [[customer.id, 987_654, 'vip'], [agent.id, there.id, ['vip']]].map do |user_id, department_id, tags|

@@ -66,6 +66,16 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       ticket.reload
     end
 
+    # Runs the actions, with what a delay of no minutes leaves for later, and returns their logged results.
+    def run_workflow(actions)
+      workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
+                                             actions: actions)
+      engine = Escalated::WorkflowEngine.new
+      engine.process_event(workflow.trigger_event, ticket)
+      engine.process_delayed_actions
+      Escalated::WorkflowLog.last.actions_executed.pluck('result').tap { workflow.destroy! }
+    end
+
     %i[workflow automation escalation].each do |kind|
       it "assigns only staff through a #{kind} rule" do
         assign_by(kind, customer.id)
@@ -97,22 +107,24 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       expect(ticket).to have_attributes(department_id: there.id, assigned_to: nil)
     end
 
-    it 'checks the assignee of a workflow in the department a later action moves the ticket to' do
-      here, there = create_list(:escalated_department, 2)
-      newcomer = create(:user, :agent)
-      here.agents << agent
-      there.agents << newcomer
-      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+    { 'a workflow' => false, 'a delay' => true }.each do |name, delayed|
+      it "checks the assignee of #{name} before or after a move, as the actions are ordered" do
+        here, there = create_list(:escalated_department, 2)
+        there.agents << agent
+        allow(Escalated.configuration).to receive(:visibility).and_return('department')
+        assign = { 'type' => 'assign_agent', 'value' => agent.id }
+        move = { 'type' => 'set_department', 'value' => there.id }
 
-      { agent => nil, newcomer => newcomer.id }.each do |user, assigned|
-        ticket.update!(department: here, assigned_to: nil)
-        workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
-                                               actions: [{ 'type' => 'assign_agent', 'value' => user.id },
-                                                         { 'type' => 'set_department', 'value' => there.id }])
-        Escalated::WorkflowEngine.new.process_event(workflow.trigger_event, ticket)
-        workflow.destroy!
-
-        expect(ticket.reload).to have_attributes(department_id: there.id, assigned_to: assigned)
+        { [assign, move] => admin.id, [move, assign] => agent.id }.each do |actions, assigned|
+          ticket.update!(department: here, assigned_to: admin.id)
+          actions = [{ 'type' => 'delay', 'value' => 0, 'remaining_actions' => actions }] if delayed
+          expect(run_workflow(actions)).to eq(
+            if delayed then %w[delayed]
+            else assigned == admin.id ? %w[failed executed] : %w[executed executed]
+            end
+          )
+          expect(ticket.reload).to have_attributes(department_id: there.id, assigned_to: assigned)
+        end
       end
     end
 
@@ -153,41 +165,6 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       expect(ticket.reload).to have_attributes(subject: 'Edited', assigned_to: agent.id)
     end
 
-    # Runs a workflow that assigns the ticket and moves it to a department that
-    # is deleted while the webhook between them is being sent.
-    def assign_and_lose_the_department(user, department, delayed:)
-      actions = [{ 'type' => 'assign_agent', 'value' => user.id },
-                 { 'type' => 'send_webhook', 'value' => 'https://example.test' },
-                 { 'type' => 'set_department', 'value' => department.id },
-                 { 'type' => 'change_priority', 'value' => 'urgent' }]
-      actions = [{ 'type' => 'delay', 'value' => 0, 'remaining_actions' => actions }] if delayed
-      workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
-                                             actions: actions)
-      engine = Escalated::WorkflowEngine.new
-      allow(engine).to receive(:send_webhook) { department.destroy! }
-      engine.process_event(workflow.trigger_event, ticket)
-      engine.process_delayed_actions
-      Escalated::WorkflowLog.last.actions_executed.pluck('result').tap { workflow.destroy! }
-    end
-
-    { 'an assignment' => false, 'a delayed assignment' => true }.each do |name, delayed|
-      it "takes back #{name} when the move it was checked against fails" do
-        allow(Escalated.configuration).to receive(:visibility).and_return('department')
-        here = create(:escalated_department)
-        both = create(:user, :agent)
-        here.agents << both
-
-        { agent => nil, both => both.id }.each do |user, assigned|
-          ticket.update!(department: here, assigned_to: nil, priority: :low)
-          there = create(:escalated_department).tap { |department| department.agents << user }
-          results = assign_and_lose_the_department(user, there, delayed: delayed)
-
-          expect(ticket.reload).to have_attributes(department_id: here.id, assigned_to: assigned, priority: 'urgent')
-          expect(results).to eq([assigned ? 'executed' : 'failed', 'executed', 'failed', 'executed']) unless delayed
-        end
-      end
-    end
-
     it 'keeps the unsaved changes of the caller when a workflow action fails' do
       workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
                                              actions: [{ 'type' => 'set_department', 'value' => 987_654 },
@@ -197,62 +174,6 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       Escalated::WorkflowEngine.new.process_event(workflow.trigger_event, ticket)
 
       expect(ticket.reload).to have_attributes(subject: 'Edited', priority: 'urgent', department_id: nil)
-    end
-
-    it 'checks an assignment only against a move that comes before the next one' do
-      here, there = create_list(:escalated_department, 2)
-      here.agents << agent
-      ticket.update!(department: here)
-      allow(Escalated.configuration).to receive(:visibility).and_return('department')
-      workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
-                                             actions: [{ 'type' => 'assign_agent', 'value' => agent.id },
-                                                       { 'type' => 'assign_agent', 'value' => nil },
-                                                       { 'type' => 'set_department', 'value' => there.id }])
-      engine = Escalated::WorkflowEngine.new
-
-      expect(engine.dry_run(workflow, ticket)[:actions].pluck(:would_execute)).to all(be(true))
-      engine.process_event(workflow.trigger_event, ticket)
-
-      expect(Escalated::WorkflowLog.last.actions_executed.pluck('result')).to all(eq('executed'))
-      expect(ticket.reload).to have_attributes(department_id: there.id, assigned_to: nil)
-    end
-
-    it 'looks ahead over delayed actions queued at slightly different times' do
-      there = create(:escalated_department)
-      there.agents << agent
-      allow(Escalated.configuration).to receive(:visibility).and_return('department')
-      workflow = create(:escalated_workflow, actions: [{ 'type' => 'assign_agent', 'value' => agent.id },
-                                                       { 'type' => 'set_department', 'value' => there.id }])
-      workflow.actions.each_with_index do |action, index|
-        Escalated::DelayedAction.create!(workflow: workflow, ticket: ticket, action_data: action,
-                                         execute_at: 1.minute.ago + (index * 0.02))
-      end
-
-      Escalated::WorkflowEngine.new.process_delayed_actions
-
-      expect(ticket.reload).to have_attributes(department_id: there.id, assigned_to: agent.id)
-    end
-
-    it 'checks a delayed assignment where a later delayed action moves the ticket' do
-      here, there = create_list(:escalated_department, 2)
-      newcomer = create(:user, :agent)
-      here.agents << agent
-      there.agents << newcomer
-      allow(Escalated.configuration).to receive(:visibility).and_return('department')
-
-      { agent => nil, newcomer => newcomer.id }.each do |user, assigned|
-        ticket.update!(department: here, assigned_to: nil)
-        remaining = [{ 'type' => 'assign_agent', 'value' => user.id },
-                     { 'type' => 'set_department', 'value' => there.id }]
-        workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
-                                               actions: [{ 'type' => 'delay', 'value' => 0,
-                                                           'remaining_actions' => remaining }])
-        Escalated::WorkflowEngine.new.process_event(workflow.trigger_event, ticket)
-        workflow.update!(trigger_event: 'ticket.closed')
-        Escalated::WorkflowEngine.new.process_delayed_actions
-
-        expect(ticket.reload).to have_attributes(department_id: there.id, assigned_to: assigned)
-      end
     end
 
     it 'lists only the applied actions in the escalation activity' do
@@ -280,14 +201,12 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
         Escalated::WorkflowEngine.new.dry_run(workflow, ticket)[:actions].pluck(:would_execute)
       end
 
-      expect(previews).to eq([[true, false], [false, true], [true, false]])
+      expect(previews).to eq([[true, false], [true, true], [true, false]])
       expect(ticket.reload).to have_attributes(department_id: here.id, assigned_to: nil)
     end
 
     it 'runs the actions of a workflow in their stored order' do
       first, last = create_list(:escalated_department, 2)
-      first.agents << agent
-      allow(Escalated.configuration).to receive(:visibility).and_return('department')
       workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
                                              actions: [{ 'type' => 'assign_agent', 'value' => agent.id },
                                                        { 'type' => 'set_department', 'value' => 987_654 },

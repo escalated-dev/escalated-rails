@@ -202,7 +202,10 @@ module Escalated
 
     # What the same `delay` ran before this action, and still has to run after it.
     def delayed_around(delayed)
-      batch = Escalated::DelayedAction.where(delayed.slice(:workflow_id, :ticket_id, :execute_at)).order(:id)
+      # Actions queued by earlier releases have slightly different times.
+      moment = (delayed.execute_at - 1.second)..(delayed.execute_at + 1.second)
+      batch = Escalated::DelayedAction.where(delayed.slice(:workflow_id, :ticket_id))
+                                      .where(execute_at: moment).order(:id)
       [batch.where(executed: true, id: ...delayed.id), batch.where(executed: false, id: (delayed.id + 1)..)]
         .map { |actions| actions.pluck(:action_data) }
     end

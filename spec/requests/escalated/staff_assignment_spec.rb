@@ -155,14 +155,19 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
     end
 
     it 'runs the other actions of a workflow whose department cannot be used' do
-      workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
-                                             actions: [{ 'type' => 'assign_agent', 'value' => agent.id },
-                                                       { 'type' => 'set_department', 'value' => true },
-                                                       { 'type' => 'change_priority', 'value' => 'urgent' }])
+      [true, 987_654].each do |department_id|
+        ticket.update!(assigned_to: nil, priority: :low)
+        workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
+                                               actions: [{ 'type' => 'set_department', 'value' => department_id },
+                                                         { 'type' => 'assign_agent', 'value' => agent.id },
+                                                         { 'type' => 'change_priority', 'value' => 'urgent' }])
 
-      Escalated::WorkflowEngine.new.process_event(workflow.trigger_event, ticket)
+        Escalated::WorkflowEngine.new.process_event(workflow.trigger_event, ticket)
+        workflow.destroy!
 
-      expect(ticket.reload).to have_attributes(assigned_to: agent.id, priority: 'urgent')
+        expect(ticket).not_to be_changed
+        expect(ticket.reload).to have_attributes(department_id: nil, assigned_to: agent.id, priority: 'urgent')
+      end
     end
 
     it 'checks the assignee of an escalation rule in the department it moves the ticket to' do

@@ -281,6 +281,8 @@ module Escalated
           stored = self.class.find(id)
           self.account_type = stored.account_type
           self.account_id = stored.account_id
+          # Stored already: an unsaved change would keep the ticket from being locked.
+          clear_attribute_changes(%w[account_type account_id])
           association(:account).reset
         end
       end

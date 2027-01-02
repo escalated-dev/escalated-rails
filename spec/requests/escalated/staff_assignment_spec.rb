@@ -135,6 +135,24 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       expect(ticket.reload).to have_attributes(department_id: elsewhere.id, assigned_to: nil)
     end
 
+    it 'assigns a ticket created with a subject that sets its account' do
+      company = create(:user)
+      allow(Escalated.configuration).to receive(:accounts).and_return(enabled: true, resolver: ->(_model) { company })
+      create(:escalated_workflow, trigger_event: 'ticket.created', conditions: { 'all' => [] },
+                                  actions: [{ 'type' => 'assign_agent', 'value' => agent.id }])
+
+      created = Escalated::Services::TicketService.create(subject: 'Help', description: 'x', subjects: [customer])
+
+      expect(created).not_to be_changed
+      expect(created.reload).to have_attributes(assigned_to: agent.id, account_id: company.id.to_s)
+    end
+
+    it 'assigns a ticket that has unsaved changes and keeps them' do
+      ticket.subject = 'Edited'
+      Escalated::TicketAccess.assign_stored!(ticket, agent.id)
+      expect(ticket.reload).to have_attributes(subject: 'Edited', assigned_to: agent.id)
+    end
+
     it 'checks a delayed assignment where a later delayed action moves the ticket' do
       here, there = create_list(:escalated_department, 2)
       newcomer = create(:user, :agent)

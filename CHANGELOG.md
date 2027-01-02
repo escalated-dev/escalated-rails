@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.22] - 2027-01-01
+
 ### Security
 
 - Workflows, automations and escalation rules assign a ticket only to staff who

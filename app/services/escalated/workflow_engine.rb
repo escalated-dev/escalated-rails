@@ -38,7 +38,7 @@ module Escalated
     def process_delayed_actions
       Escalated::DelayedAction.pending.find_each do |delayed|
         ticket = delayed.ticket
-        execute_single_action(delayed.action_data, ticket, delayed.workflow)
+        execute_single_action(delayed.action_data, ticket, delayed.workflow, later_delayed(delayed))
         delayed.update!(executed: true)
       rescue StandardError => e
         Rails.logger.error("Escalated delayed action failed: #{e.message}")
@@ -175,6 +175,13 @@ module Escalated
       nil
     end
 
+    # What the same `delay` still has to run after this action.
+    def later_delayed(delayed)
+      Escalated::DelayedAction
+        .where(delayed.slice(:workflow_id, :ticket_id, :execute_at))
+        .where(executed: false, id: (delayed.id + 1)..).order(:id).pluck(:action_data)
+    end
+
     def department_for(value)
       Escalated::Department.find_by(id: value.to_s.to_i)
     end
@@ -209,13 +216,14 @@ module Escalated
       when 'set_type'
         ticket.update!(ticket_type: value)
       when 'delay'
-        delay_minutes = value.to_i
+        # One moment for all of them: it tells which actions belong together.
+        execute_at = value.to_i.minutes.from_now
         remaining = action['remaining_actions'] || []
         remaining.each do |remaining_action|
           Escalated::DelayedAction.create!(
             workflow: workflow, ticket: ticket,
             action_data: remaining_action,
-            execute_at: delay_minutes.minutes.from_now
+            execute_at: execute_at
           )
         end
         return 'delayed'

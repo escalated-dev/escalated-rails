@@ -27,8 +27,10 @@ module Escalated
 
     def dry_run(workflow, ticket)
       matched = evaluate_conditions(workflow.conditions, ticket)
-      actions_preview = workflow.actions.map do |action|
-        { type: action['type'], value: interpolate_variables(action['value'].to_s, ticket), would_execute: matched }
+      moved = ticket.dup
+      actions_preview = workflow.actions.map.with_index(1) do |action, done|
+        { type: action['type'], value: interpolate_variables(action['value'].to_s, ticket),
+          would_execute: matched && applicable?(action, moved, workflow.actions.drop(done)) }
       end
       { matched: matched, actions: actions_preview }
     end
@@ -136,6 +138,21 @@ module Escalated
       when 'is_empty' then actual_s.blank?
       when 'is_not_empty' then actual_s.present?
       else false
+      end
+    end
+
+    # For the preview: false for a move or an assignment that would be refused.
+    # `moved` is a copy of the ticket that follows the moves and is never saved.
+    def applicable?(action, moved, later)
+      case action['type']
+      when 'set_department'
+        department = department_for(action['value'])
+        moved.department_id = department.id if department
+        department.present?
+      when 'assign_agent'
+        action['value'].blank? || TicketAccess.eligible_agent?(action['value'], moved, next_department_id(later))
+      else
+        true
       end
     end
 

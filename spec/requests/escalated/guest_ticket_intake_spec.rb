@@ -87,6 +87,17 @@ RSpec.describe 'Guest ticket intake', type: :request do
       expect(Escalated::Ticket.count).to eq(0)
     end
 
+    it 'leaves the department of a cloud ticket to the cloud' do
+      # rubocop:disable-next RSpec/AnyInstance
+      allow_any_instance_of(Escalated::ApplicationController).to receive(:current_user).and_return(create(:user))
+      allow(Escalated.configuration).to receive(:cloud?).and_return(true)
+      allow(Escalated::Services::TicketService).to receive(:create).and_return(create(:escalated_ticket))
+
+      post '/support/customer/tickets', params: { ticket: { subject: 'S', description: 'x', department_id: '987654' } }
+
+      expect(Escalated::Services::TicketService).to have_received(:create).with(hash_including(department_id: '987654'))
+    end
+
     it 'is refused on the customer form' do
       # rubocop:disable-next RSpec/AnyInstance
       allow_any_instance_of(Escalated::ApplicationController).to receive(:current_user).and_return(create(:user))

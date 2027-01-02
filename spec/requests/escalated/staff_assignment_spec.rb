@@ -199,6 +199,24 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       expect(ticket.reload).to have_attributes(subject: 'Edited', priority: 'urgent', department_id: nil)
     end
 
+    it 'checks an assignment only against a move that comes before the next one' do
+      here, there = create_list(:escalated_department, 2)
+      here.agents << agent
+      ticket.update!(department: here)
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+      workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
+                                             actions: [{ 'type' => 'assign_agent', 'value' => agent.id },
+                                                       { 'type' => 'assign_agent', 'value' => nil },
+                                                       { 'type' => 'set_department', 'value' => there.id }])
+      engine = Escalated::WorkflowEngine.new
+
+      expect(engine.dry_run(workflow, ticket)[:actions].pluck(:would_execute)).to all(be(true))
+      engine.process_event(workflow.trigger_event, ticket)
+
+      expect(Escalated::WorkflowLog.last.actions_executed.pluck('result')).to all(eq('executed'))
+      expect(ticket.reload).to have_attributes(department_id: there.id, assigned_to: nil)
+    end
+
     it 'checks a delayed assignment where a later delayed action moves the ticket' do
       here, there = create_list(:escalated_department, 2)
       newcomer = create(:user, :agent)

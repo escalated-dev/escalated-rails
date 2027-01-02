@@ -190,9 +190,10 @@ module Escalated
     end
 
     # Where the next of these actions that can move the ticket moves it to. An
-    # assignee has to see the ticket there.
+    # assignee has to see the ticket there, unless the next assignment or
+    # unassignment comes first.
     def next_department_id(actions)
-      actions.each do |action|
+      actions.take_while { |action| action['type'] != 'assign_agent' }.each do |action|
         department = department_for(action['value']) if action['type'] == 'set_department'
         return department.id if department
       end

@@ -190,22 +190,20 @@ module Escalated
       end.present?
     end
 
-    def eligible_agent?(agent_id, ticket, department_id = nil)
-      assignable?(Escalated.configuration.user_model.find_by(id: agent_id), ticket, department_id)
+    def eligible_agent?(agent_id, ticket)
+      assignable?(Escalated.configuration.user_model.find_by(id: agent_id), ticket)
     end
 
     # Assigns the ticket for a stored action (workflow, automation, escalation
     # rule) and returns the user. A blank id unassigns it. Raises
     # InvalidAssignee when there is no such user or they may not be assigned
-    # the ticket as it is now: it may have moved since it was loaded. With a
-    # department_id they are checked against the ticket in that department, for
-    # a ticket about to move there.
-    def assign_stored!(ticket, user_id, department_id = nil)
+    # the ticket as it is now: it may have moved since it was loaded.
+    def assign_stored!(ticket, user_id)
       # Locking reloads the ticket, and refuses one with unsaved changes.
       ticket.save! if ticket.changed?
       ticket.with_lock do
         user = Escalated.configuration.user_model.find_by(id: user_id) if user_id.present?
-        if user_id.present? && !(user && assignable?(user, ticket, department_id))
+        if user_id.present? && !(user && assignable?(user, ticket))
           raise InvalidAssignee, "User #{user_id} cannot be assigned this ticket."
         end
 
@@ -214,21 +212,8 @@ module Escalated
       end
     end
 
-    # Unassigns the ticket if it is still assigned to this user and they may not
-    # have it (any more), and tells whether it did. Arguments as assign_stored!.
-    def take_back_stored!(ticket, user_id, department_id = nil)
-      ticket.save! if ticket.changed?
-      ticket.with_lock do
-        user = Escalated.configuration.user_model.find_by(id: user_id)
-        next false if user.nil? || ticket.assigned_to.to_s != user.id.to_s || assignable?(user, ticket, department_id)
-
-        ticket.update!(assigned_to: nil)
-      end
-    end
-
     # Tickets and chats go only to staff who can see the ticket.
-    def assignable?(user, ticket, department_id = nil)
-      ticket = ticket.dup.tap { |moved| moved.department_id = department_id } if department_id
+    def assignable?(user, ticket)
       staff = %i[escalated_agent? escalated_admin?].any? { |gate| user.respond_to?(gate) && user.public_send(gate) }
       staff && allowed?(user, ticket)
     end

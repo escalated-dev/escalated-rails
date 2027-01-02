@@ -28,9 +28,9 @@ module Escalated
     def dry_run(workflow, ticket)
       matched = evaluate_conditions(workflow.conditions, ticket)
       moved = ticket.dup
-      actions_preview = workflow.actions.map.with_index(1) do |action, done|
+      actions_preview = workflow.actions.map do |action|
         { type: action['type'], value: interpolate_variables(action['value'].to_s, ticket),
-          would_execute: matched && applicable?(action, moved, workflow.actions.drop(done)) }
+          would_execute: matched && applicable?(action, moved) }
       end
       { matched: matched, actions: actions_preview }
     end
@@ -38,9 +38,7 @@ module Escalated
     def process_delayed_actions
       Escalated::DelayedAction.pending.find_each do |delayed|
         ticket = delayed.ticket
-        earlier, later = delayed_around(delayed)
-        result = execute_single_action(delayed.action_data, ticket, delayed.workflow, later)
-        take_back_assignment(ticket, earlier, later) if failed_move?(delayed.action_data, result)
+        execute_single_action(delayed.action_data, ticket, delayed.workflow)
         delayed.update!(executed: true)
       rescue StandardError => e
         Rails.logger.error("Escalated delayed action failed: #{e.message}")
@@ -145,14 +143,14 @@ module Escalated
 
     # For the preview: false for a move or an assignment that would be refused.
     # `moved` is a copy of the ticket that follows the moves and is never saved.
-    def applicable?(action, moved, later)
+    def applicable?(action, moved)
       case action['type']
       when 'set_department'
         department = department_for(action['value'])
         moved.department_id = department.id if department
         department.present?
       when 'assign_agent'
-        action['value'].blank? || TicketAccess.eligible_agent?(action['value'], moved, next_department_id(later))
+        action['value'].blank? || TicketAccess.eligible_agent?(action['value'], moved)
       else
         true
       end
@@ -160,61 +158,18 @@ module Escalated
 
     def execute_actions(workflow, ticket, _context)
       executed = []
-      workflow.actions.each_with_index do |action, index|
-        later = workflow.actions.drop(index + 1)
-        result = execute_single_action(action, ticket, workflow, later)
+      workflow.actions.each do |action|
+        result = execute_single_action(action, ticket, workflow)
         executed << { type: action['type'], result: result }
-        next unless failed_move?(action, result)
-
-        taken_back = take_back_assignment(ticket, workflow.actions.take(index), later)
-        executed[taken_back][:result] = 'failed' if taken_back
       end
       executed
-    end
-
-    def failed_move?(action, result)
-      action['type'] == 'set_department' && result == 'failed'
-    end
-
-    # The last assignment may have been checked against the department of a move
-    # that then failed. Unassigns the ticket if that user may not have it where
-    # it is, or where the next move takes it, and returns the action's index.
-    def take_back_assignment(ticket, earlier, later)
-      index = earlier.rindex { |action| action['type'] == 'assign_agent' }
-      user_id = earlier[index]['value'] if index
-      return if user_id.blank? || !TicketAccess.take_back_stored!(ticket, user_id, next_department_id(later))
-
-      Rails.logger.warn("Escalated action assign_agent failed: user #{user_id} cannot be assigned this ticket " \
-                        'without the move after it.')
-      index
-    end
-
-    # Where the next of these actions that can move the ticket moves it to. An
-    # assignee has to see the ticket there, unless the next assignment or
-    # unassignment comes first.
-    def next_department_id(actions)
-      actions.take_while { |action| action['type'] != 'assign_agent' }.each do |action|
-        department = department_for(action['value']) if action['type'] == 'set_department'
-        return department.id if department
-      end
-      nil
-    end
-
-    # What the same `delay` ran before this action, and still has to run after it.
-    def delayed_around(delayed)
-      # Actions queued by earlier releases have slightly different times.
-      moment = (delayed.execute_at - 1.second)..(delayed.execute_at + 1.second)
-      batch = Escalated::DelayedAction.where(delayed.slice(:workflow_id, :ticket_id))
-                                      .where(execute_at: moment).order(:id)
-      [batch.where(executed: true, id: ...delayed.id), batch.where(executed: false, id: (delayed.id + 1)..)]
-        .map { |actions| actions.pluck(:action_data) }
     end
 
     def department_for(value)
       Escalated::Department.find_by(id: value.to_s.to_i)
     end
 
-    def execute_single_action(action, ticket, workflow, later = [])
+    def execute_single_action(action, ticket, workflow)
       action_type = action['type'].to_s
       value = action['value']
       unsaved = ticket.attributes.slice(*ticket.changed)
@@ -223,7 +178,7 @@ module Escalated
       when 'change_status'
         ticket.update!(status: value)
       when 'assign_agent'
-        TicketAccess.assign_stored!(ticket, value, next_department_id(later))
+        TicketAccess.assign_stored!(ticket, value)
       when 'change_priority'
         ticket.update!(priority: value)
       when 'add_tag'
@@ -245,14 +200,13 @@ module Escalated
       when 'set_type'
         ticket.update!(ticket_type: value)
       when 'delay'
-        # One moment for all of them: it tells which actions belong together.
-        execute_at = value.to_i.minutes.from_now
+        delay_minutes = value.to_i
         remaining = action['remaining_actions'] || []
         remaining.each do |remaining_action|
           Escalated::DelayedAction.create!(
             workflow: workflow, ticket: ticket,
             action_data: remaining_action,
-            execute_at: execute_at
+            execute_at: delay_minutes.minutes.from_now
           )
         end
         return 'delayed'

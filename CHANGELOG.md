@@ -46,6 +46,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A status or priority that does not exist gets a validation error from the
   ticket pages, and a priority also from the staff API, instead of a 500.
 
+### Upgrading
+
+- While ticket visibility is limited, put the department change before the
+  assignment in a workflow: an assignee is checked against the ticket as it is
+  when the assignment runs.
+
 ## [0.7.21] - 2026-12-30
 
 ### Security

@@ -30,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   its other actions. They failed as well.
 - The preview of a workflow shows a move or an assignment that would be refused as
   not executed.
+- The escalation entry in the ticket history lists only the actions of the rule
+  that were applied.
 - A mail that SendGrid drops because of its content or the account no longer
   suppresses the address. Only drops because of the address do.
 - A SendGrid bounce of type `bounce` suppresses the address, and a temporary

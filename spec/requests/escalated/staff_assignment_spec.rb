@@ -165,6 +165,16 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       expect(ticket.reload).to have_attributes(subject: 'Edited', assigned_to: agent.id)
     end
 
+    it 'does not save the other changes of the caller when an assignment is refused' do
+      ticket.update!(subject: 'Stored')
+      ticket.subject = 'Edited'
+
+      expect(run_workflow([{ 'type' => 'assign_agent', 'value' => customer.id }])).to eq(%w[failed])
+
+      expect(ticket).to have_attributes(subject: 'Edited', changed: %w[subject])
+      expect(ticket.reload.subject).to eq('Stored')
+    end
+
     it 'keeps the unsaved changes of the caller when a workflow action fails' do
       workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
                                              actions: [{ 'type' => 'set_department', 'value' => 987_654 },

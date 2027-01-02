@@ -38,7 +38,9 @@ module Escalated
     def process_delayed_actions
       Escalated::DelayedAction.pending.find_each do |delayed|
         ticket = delayed.ticket
-        execute_single_action(delayed.action_data, ticket, delayed.workflow, later_delayed(delayed))
+        earlier, later = delayed_around(delayed)
+        result = execute_single_action(delayed.action_data, ticket, delayed.workflow, later)
+        take_back_assignment(ticket, earlier, later) if failed_move?(delayed.action_data, result)
         delayed.update!(executed: true)
       rescue StandardError => e
         Rails.logger.error("Escalated delayed action failed: #{e.message}")
@@ -158,11 +160,33 @@ module Escalated
 
     def execute_actions(workflow, ticket, _context)
       executed = []
-      workflow.actions.each.with_index(1) do |action, done|
-        result = execute_single_action(action, ticket, workflow, workflow.actions.drop(done))
+      workflow.actions.each_with_index do |action, index|
+        later = workflow.actions.drop(index + 1)
+        result = execute_single_action(action, ticket, workflow, later)
         executed << { type: action['type'], result: result }
+        next unless failed_move?(action, result)
+
+        taken_back = take_back_assignment(ticket, workflow.actions.take(index), later)
+        executed[taken_back][:result] = 'failed' if taken_back
       end
       executed
+    end
+
+    def failed_move?(action, result)
+      action['type'] == 'set_department' && result == 'failed'
+    end
+
+    # The last assignment may have been checked against the department of a move
+    # that then failed. Unassigns the ticket if that user may not have it where
+    # it is, or where the next move takes it, and returns the action's index.
+    def take_back_assignment(ticket, earlier, later)
+      index = earlier.rindex { |action| action['type'] == 'assign_agent' }
+      user_id = earlier[index]['value'] if index
+      return if user_id.blank? || !TicketAccess.take_back_stored!(ticket, user_id, next_department_id(later))
+
+      Rails.logger.warn("Escalated action assign_agent failed: user #{user_id} cannot be assigned this ticket " \
+                        'without the move after it.')
+      index
     end
 
     # Where the next of these actions that can move the ticket moves it to. An
@@ -175,11 +199,11 @@ module Escalated
       nil
     end
 
-    # What the same `delay` still has to run after this action.
-    def later_delayed(delayed)
-      Escalated::DelayedAction
-        .where(delayed.slice(:workflow_id, :ticket_id, :execute_at))
-        .where(executed: false, id: (delayed.id + 1)..).order(:id).pluck(:action_data)
+    # What the same `delay` ran before this action, and still has to run after it.
+    def delayed_around(delayed)
+      batch = Escalated::DelayedAction.where(delayed.slice(:workflow_id, :ticket_id, :execute_at)).order(:id)
+      [batch.where(executed: true, id: ...delayed.id), batch.where(executed: false, id: (delayed.id + 1)..)]
+        .map { |actions| actions.pluck(:action_data) }
     end
 
     def department_for(value)

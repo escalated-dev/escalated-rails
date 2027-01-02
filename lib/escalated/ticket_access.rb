@@ -214,6 +214,18 @@ module Escalated
       end
     end
 
+    # Unassigns the ticket if it is still assigned to this user and they may not
+    # have it (any more), and tells whether it did. Arguments as assign_stored!.
+    def take_back_stored!(ticket, user_id, department_id = nil)
+      ticket.save! if ticket.changed?
+      ticket.with_lock do
+        user = Escalated.configuration.user_model.find_by(id: user_id)
+        next false if user.nil? || ticket.assigned_to.to_s != user.id.to_s || assignable?(user, ticket, department_id)
+
+        ticket.update!(assigned_to: nil)
+      end
+    end
+
     # Tickets and chats go only to staff who can see the ticket.
     def assignable?(user, ticket, department_id = nil)
       ticket = ticket.dup.tap { |moved| moved.department_id = department_id } if department_id

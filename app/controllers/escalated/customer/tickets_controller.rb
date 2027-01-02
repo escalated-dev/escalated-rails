@@ -143,7 +143,8 @@ module Escalated
         if priority.present? && !Escalated::Ticket.priorities.key?(priority)
           errors[:priority] = 'Select a valid priority.'
         end
-        unless widget_department_valid?(ticket_params[:department_id])
+        # In cloud mode the department is one of the cloud's, and the cloud checks it.
+        unless Escalated.configuration.cloud? || widget_department_valid?(ticket_params[:department_id])
           errors[:department_id] = 'The selected department is invalid.'
         end
         errors

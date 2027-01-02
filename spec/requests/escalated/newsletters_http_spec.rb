@@ -293,6 +293,19 @@ RSpec.describe 'Escalated newsletter HTTP layer', type: :request do
       expect(by_provider.transform_values { |delivery| delivery.reload.status }.values).to all(eq('bounced'))
     end
 
+    it 'reads the feedback notifications of an SES identity' do
+      { 'Bounce' => 'bounced', 'Complaint' => 'complained' }.each do |type, status|
+        delivery = create(:escalated_newsletter_delivery, status: 'sent')
+        id = "<n-#{delivery.newsletter_id}-#{delivery.tracking_token}@app.test>"
+        message = { notificationType: type, bounce: { bounceType: 'Permanent' },
+                    mail: { messageId: '0100019a', headers: [{ name: 'Message-ID', value: id }] } }
+
+        post_event('ses', { Type: 'Notification', Message: message.to_json }.to_json, 'text/plain; charset=UTF-8')
+
+        expect(delivery.reload.status).to eq(status)
+      end
+    end
+
     it 'suppresses an address after a SendGrid bounce, not after a temporary block' do
       bounced, blocked = create_list(:escalated_newsletter_delivery, 2, status: 'sent')
       events = { 'bounce' => bounced, 'blocked' => blocked }.map do |type, delivery|

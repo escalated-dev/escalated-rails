@@ -190,8 +190,8 @@ module Escalated
       end.present?
     end
 
-    def eligible_agent?(agent_id, ticket)
-      assignable?(Escalated.configuration.user_model.find_by(id: agent_id), ticket)
+    def eligible_agent?(agent_id, ticket, department_id = nil)
+      assignable?(Escalated.configuration.user_model.find_by(id: agent_id), ticket, department_id)
     end
 
     # Assigns the ticket for a stored action (workflow, automation, escalation

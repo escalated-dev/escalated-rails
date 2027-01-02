@@ -135,6 +135,24 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       expect(ticket.reload).to have_attributes(department_id: elsewhere.id, assigned_to: nil)
     end
 
+    it 'previews the actions a workflow would refuse' do
+      here, there = create_list(:escalated_department, 2)
+      here.agents << agent
+      ticket.update!(department: here)
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+      assign = { 'type' => 'assign_agent', 'value' => agent.id }
+      move = { 'type' => 'set_department', 'value' => there.id }
+      gone = { 'type' => 'set_department', 'value' => 987_654 }
+
+      previews = [[assign, gone], [assign, move], [move, assign]].map do |actions|
+        workflow = create(:escalated_workflow, conditions: { 'all' => [] }, actions: actions)
+        Escalated::WorkflowEngine.new.dry_run(workflow, ticket)[:actions].pluck(:would_execute)
+      end
+
+      expect(previews).to eq([[true, false], [false, true], [true, false]])
+      expect(ticket.reload).to have_attributes(department_id: here.id, assigned_to: nil)
+    end
+
     it 'runs the actions of a workflow in their stored order' do
       first, last = create_list(:escalated_department, 2)
       first.agents << agent

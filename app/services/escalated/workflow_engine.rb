@@ -180,7 +180,8 @@ module Escalated
         tag = Escalated::Tag.find_by(name: value)
         ticket.tags.delete(tag) if tag
       when 'set_department'
-        ticket.update!(department_id: value.to_i)
+        department = department_for(value) || raise(ArgumentError, "no department #{value}")
+        ticket.update!(department_id: department.id)
       when 'add_note'
         ticket.replies.create!(body: interpolate_variables(value.to_s, ticket), is_internal: true)
       when 'insert_canned_reply'
@@ -210,6 +211,8 @@ module Escalated
       end
       'executed'
     rescue StandardError => e
+      # A value that could not be saved would fail every later action too.
+      ticket.restore_attributes
       Rails.logger.warn("Escalated action #{action_type} failed: #{e.message}")
       'failed'
     end

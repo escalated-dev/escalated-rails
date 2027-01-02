@@ -213,6 +213,7 @@ module Escalated
     def execute_single_action(action, ticket, workflow, later = [])
       action_type = action['type'].to_s
       value = action['value']
+      unsaved = ticket.attributes.slice(*ticket.changed)
 
       case action_type
       when 'change_status'
@@ -260,10 +261,18 @@ module Escalated
       end
       'executed'
     rescue StandardError => e
-      # A value that could not be saved would fail every later action too.
-      ticket.restore_attributes
+      undo_unsaved_changes(ticket, unsaved)
       Rails.logger.warn("Escalated action #{action_type} failed: #{e.message}")
       'failed'
+    end
+
+    # A value an action could not save would fail every later action too. What
+    # was unsaved before the action stays.
+    def undo_unsaved_changes(ticket, unsaved)
+      return unless ticket.changed?
+
+      ticket.restore_attributes
+      ticket.assign_attributes(unsaved)
     end
 
     def send_webhook(action, ticket)

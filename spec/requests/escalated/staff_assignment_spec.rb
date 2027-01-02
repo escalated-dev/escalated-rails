@@ -188,6 +188,17 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       end
     end
 
+    it 'keeps the unsaved changes of the caller when a workflow action fails' do
+      workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
+                                             actions: [{ 'type' => 'set_department', 'value' => 987_654 },
+                                                       { 'type' => 'change_priority', 'value' => 'urgent' }])
+      ticket.subject = 'Edited'
+
+      Escalated::WorkflowEngine.new.process_event(workflow.trigger_event, ticket)
+
+      expect(ticket.reload).to have_attributes(subject: 'Edited', priority: 'urgent', department_id: nil)
+    end
+
     it 'checks a delayed assignment where a later delayed action moves the ticket' do
       here, there = create_list(:escalated_department, 2)
       newcomer = create(:user, :agent)

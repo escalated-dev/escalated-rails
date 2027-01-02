@@ -217,6 +217,22 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       expect(ticket.reload).to have_attributes(department_id: there.id, assigned_to: nil)
     end
 
+    it 'looks ahead over delayed actions queued at slightly different times' do
+      there = create(:escalated_department)
+      there.agents << agent
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+      workflow = create(:escalated_workflow, actions: [{ 'type' => 'assign_agent', 'value' => agent.id },
+                                                       { 'type' => 'set_department', 'value' => there.id }])
+      workflow.actions.each_with_index do |action, index|
+        Escalated::DelayedAction.create!(workflow: workflow, ticket: ticket, action_data: action,
+                                         execute_at: 1.minute.ago + (index * 0.02))
+      end
+
+      Escalated::WorkflowEngine.new.process_delayed_actions
+
+      expect(ticket.reload).to have_attributes(department_id: there.id, assigned_to: agent.id)
+    end
+
     it 'checks a delayed assignment where a later delayed action moves the ticket' do
       here, there = create_list(:escalated_department, 2)
       newcomer = create(:user, :agent)

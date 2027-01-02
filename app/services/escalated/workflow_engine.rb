@@ -141,22 +141,28 @@ module Escalated
 
     def execute_actions(workflow, ticket, _context)
       executed = []
-      in_run_order(workflow.actions).each do |action|
-        result = execute_single_action(action, ticket, workflow)
+      workflow.actions.each.with_index(1) do |action, done|
+        result = execute_single_action(action, ticket, workflow, workflow.actions.drop(done))
         executed << { type: action['type'], result: result }
       end
       executed
     end
 
-    # The assignee has to see the ticket where the workflow leaves it, so a
-    # move listed after an assignment runs before it.
-    def in_run_order(actions)
-      first = actions.index { |action| action['type'] == 'assign_agent' } || actions.size
-      moves, others = actions.drop(first).partition { |action| action['type'] == 'set_department' }
-      actions.take(first) + moves + others
+    # Where the next of these actions that can move the ticket moves it to. An
+    # assignee has to see the ticket there.
+    def next_department_id(actions)
+      actions.each do |action|
+        department = department_for(action['value']) if action['type'] == 'set_department'
+        return department.id if department
+      end
+      nil
     end
 
-    def execute_single_action(action, ticket, workflow)
+    def department_for(value)
+      Escalated::Department.find_by(id: value.to_s.to_i)
+    end
+
+    def execute_single_action(action, ticket, workflow, later = [])
       action_type = action['type'].to_s
       value = action['value']
 
@@ -164,7 +170,7 @@ module Escalated
       when 'change_status'
         ticket.update!(status: value)
       when 'assign_agent'
-        TicketAccess.assign_stored!(ticket, value)
+        TicketAccess.assign_stored!(ticket, value, next_department_id(later))
       when 'change_priority'
         ticket.update!(priority: value)
       when 'add_tag'

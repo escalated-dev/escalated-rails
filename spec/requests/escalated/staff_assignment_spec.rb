@@ -135,6 +135,25 @@ RSpec.describe 'Assigning tickets and chats', type: :request do
       expect(ticket.reload).to have_attributes(department_id: elsewhere.id, assigned_to: nil)
     end
 
+    it 'runs the actions of a workflow in their stored order' do
+      first, last = create_list(:escalated_department, 2)
+      first.agents << agent
+      allow(Escalated.configuration).to receive(:visibility).and_return('department')
+      workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
+                                             actions: [{ 'type' => 'assign_agent', 'value' => agent.id },
+                                                       { 'type' => 'set_department', 'value' => 987_654 },
+                                                       { 'type' => 'set_department', 'value' => first.id },
+                                                       { 'type' => 'add_note', 'value' => 'In {{department}}' },
+                                                       { 'type' => 'set_department', 'value' => last.id }])
+
+      Escalated::WorkflowEngine.new.process_event(workflow.trigger_event, ticket)
+
+      expect(ticket.reload).to have_attributes(department_id: last.id, assigned_to: agent.id)
+      expect(ticket.replies.sole.body).to eq("In #{first.name}")
+      expect(Escalated::WorkflowLog.last.actions_executed.pluck('type'))
+        .to eq(%w[assign_agent set_department set_department add_note set_department])
+    end
+
     it 'runs the other actions of a workflow whose department cannot be used' do
       workflow = create(:escalated_workflow, trigger_event: 'ticket.updated', conditions: { 'all' => [] },
                                              actions: [{ 'type' => 'assign_agent', 'value' => agent.id },
